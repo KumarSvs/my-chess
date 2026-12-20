@@ -1,0 +1,360 @@
+using ChessKingdom.Core;
+using Godot;
+using ChessPosition = ChessKingdom.Core.Position;
+
+namespace ChessKingdom.Game;
+
+/// <summary>
+/// The whole first playable: a board that draws itself, tap or drag moves, a short Pawn Village
+/// lesson narrated by Hoot, then free play. Pieces are placeholder shapes until real art lands.
+/// </summary>
+public partial class Main : Node2D
+{
+    private const float MoveSeconds = 0.25f;
+
+    private static readonly Color Light = new(0.96f, 0.89f, 0.72f);
+    private static readonly Color Dark = new(0.55f, 0.38f, 0.25f);
+    private static readonly Color Backdrop = new(0.55f, 0.78f, 0.93f);
+    private static readonly Color PanelColor = new(1f, 1f, 1f, 0.9f);
+    private static readonly Color Ink = new(0.15f, 0.15f, 0.25f);
+
+    private ChessPosition _position = ChessPosition.Start();
+    private int _stepIndex = -1; // -1 = free play
+    private int _selected = -1;
+    private List<Move> _targets = new();
+    private bool _dragging;
+    private Vector2 _dragPos;
+    private float _wobble;
+
+    private int _animFrom = -1;
+    private int _animTo = -1;
+    private float _animT = 1f;
+
+    private string _message = string.Empty;
+    private Rect2 _boardRect;
+    private Rect2 _restartButton;
+    private Rect2 _freePlayButton;
+
+    public override void _Ready()
+    {
+        StartLesson();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_animT < 1f)
+        {
+            _animT = Mathf.Min(1f, _animT + (float)delta / MoveSeconds);
+        }
+        if (_wobble > 0f)
+        {
+            _wobble = Mathf.Max(0f, _wobble - (float)delta);
+        }
+        QueueRedraw();
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
+                if (button.Pressed) OnPress(button.Position); else OnRelease(button.Position);
+                break;
+            case InputEventMouseMotion motion when _dragging:
+                _dragPos = motion.Position;
+                break;
+        }
+    }
+
+    // ----- Flow -----
+
+    private void StartLesson()
+    {
+        _stepIndex = 0;
+        LoadStep();
+    }
+
+    private void StartFreePlay()
+    {
+        _stepIndex = -1;
+        _position = ChessPosition.Start();
+        ClearSelection();
+        _message = "Free play! Take turns moving. White goes first.";
+    }
+
+    private void LoadStep()
+    {
+        var step = PawnVillage.Steps[_stepIndex];
+        _position = ChessPosition.FromFen(step.Fen);
+        ClearSelection();
+        _animT = 1f;
+        _message = step.Text;
+    }
+
+    private void ClearSelection()
+    {
+        _selected = -1;
+        _targets = new List<Move>();
+        _dragging = false;
+    }
+
+    // ----- Input -----
+
+    private void OnPress(Vector2 pos)
+    {
+        if (_restartButton.HasPoint(pos)) { StartLesson(); return; }
+        if (_freePlayButton.HasPoint(pos)) { StartFreePlay(); return; }
+
+        var square = SquareAt(pos);
+        if (square < 0)
+        {
+            ClearSelection();
+            return;
+        }
+
+        if (_selected >= 0 && TryPlay(square))
+        {
+            return;
+        }
+
+        if (CanPick(square))
+        {
+            _selected = square;
+            _targets = MovesFrom(square);
+            _dragging = true;
+            _dragPos = pos;
+        }
+        else
+        {
+            if (_selected >= 0) _wobble = 0.3f;
+            ClearSelection();
+        }
+    }
+
+    private void OnRelease(Vector2 pos)
+    {
+        if (!_dragging)
+        {
+            return;
+        }
+        _dragging = false;
+        var square = SquareAt(pos);
+        if (square >= 0 && square != _selected)
+        {
+            if (!TryPlay(square))
+            {
+                _wobble = 0.3f;
+            }
+        }
+    }
+
+    private bool CanPick(int square) =>
+        _position.PieceAt(square) is { } piece &&
+        piece.Color == _position.SideToMove &&
+        MovesFrom(square).Count > 0;
+
+    private List<Move> MovesFrom(int square)
+    {
+        if (_stepIndex >= 0 && !PawnVillage.Steps[_stepIndex].MovablePieces.Contains(Square.Name(square)))
+        {
+            return new List<Move>();
+        }
+        return _position.LegalMovesFrom(square).ToList();
+    }
+
+    private bool TryPlay(int to)
+    {
+        // Pawns reaching the far side always become queens in this version.
+        var candidates = _targets.Where(m => m.To == to).ToList();
+        if (candidates.Count == 0)
+        {
+            return false;
+        }
+        var move = candidates.FirstOrDefault(m => m.Promotion == PieceType.Queen);
+        if (move == default)
+        {
+            move = candidates[0];
+        }
+
+        _position = _position.Play(move);
+        _animFrom = move.From;
+        _animTo = move.To;
+        _animT = 0f;
+        ClearSelection();
+        AfterMove();
+        return true;
+    }
+
+    private void AfterMove()
+    {
+        if (_stepIndex >= 0)
+        {
+            if (PawnVillage.Steps[_stepIndex].IsComplete(_position))
+            {
+                _stepIndex++;
+                if (_stepIndex >= PawnVillage.Steps.Count)
+                {
+                    StartFreePlay();
+                    _message = "Pawn Village saved! You taught Pip everything. Now play a real game: take turns moving.";
+                }
+                else
+                {
+                    LoadStep();
+                    _message = "Hooray! " + _message;
+                }
+            }
+            else
+            {
+                LoadStep();
+                _message = "Nice move, but let's try the lesson again. " + _message;
+            }
+            return;
+        }
+
+        var side = _position.SideToMove == PieceColor.White ? "White" : "Black";
+        _message = _position.Status() switch
+        {
+            GameStatus.Check => $"Check! {side} must protect the king.",
+            GameStatus.Checkmate => $"Checkmate! {side}'s king is trapped. Great game!",
+            GameStatus.Stalemate => "Stalemate: no moves, but no check. It's a draw!",
+            GameStatus.DrawFiftyMoves or GameStatus.DrawInsufficientMaterial => "It's a draw. Well played!",
+            _ => $"{side}'s turn.",
+        };
+    }
+
+    // ----- Drawing -----
+
+    public override void _Draw()
+    {
+        var size = GetViewportRect().Size;
+        DrawRect(new Rect2(Vector2.Zero, size), Backdrop);
+
+        var boardSize = Mathf.Min(size.Y - 48f, size.X * 0.62f);
+        _boardRect = new Rect2(new Vector2(24f, (size.Y - boardSize) / 2f), new Vector2(boardSize, boardSize));
+        var cell = boardSize / 8f;
+
+        DrawRect(_boardRect.Grow(8f), new Color(0.35f, 0.22f, 0.13f));
+
+        for (var square = 0; square < 64; square++)
+        {
+            var rect = SquareRect(square, cell);
+            var isLight = (Square.File(square) + Square.Rank(square)) % 2 == 1;
+            DrawRect(rect, isLight ? Light : Dark);
+        }
+
+        if (_selected >= 0)
+        {
+            DrawRect(SquareRect(_selected, cell), new Color(1f, 0.9f, 0.2f, 0.6f));
+            foreach (var move in _targets)
+            {
+                var center = SquareRect(move.To, cell).GetCenter();
+                var pulse = 1f + 0.12f * Mathf.Sin(Time.GetTicksMsec() / 180f);
+                DrawCircle(center, cell * 0.2f * pulse, new Color(0.2f, 0.8f, 0.4f, 0.85f));
+            }
+        }
+
+        for (var square = 0; square < 64; square++)
+        {
+            if (_position.PieceAt(square) is not { } piece)
+            {
+                continue;
+            }
+            var center = SquareRect(square, cell).GetCenter();
+
+            if (_animT < 1f && square == _animTo)
+            {
+                var t = 1f - Mathf.Pow(1f - _animT, 3f);
+                center = SquareRect(_animFrom, cell).GetCenter().Lerp(center, t);
+            }
+            else if (_dragging && square == _selected)
+            {
+                center = _dragPos;
+            }
+            else if (square == _selected)
+            {
+                center += new Vector2(0f, -cell * 0.06f);
+            }
+
+            if (_wobble > 0f && square == _selected)
+            {
+                center += new Vector2(Mathf.Sin(_wobble * 60f) * 6f, 0f);
+            }
+
+            DrawPiece(piece, center, cell);
+        }
+
+        DrawPanel(size);
+    }
+
+    private void DrawPiece(Piece piece, Vector2 center, float cell)
+    {
+        var white = piece.Color == PieceColor.White;
+        var fill = white ? new Color(0.98f, 0.98f, 1f) : new Color(0.2f, 0.2f, 0.32f);
+        var edge = white ? new Color(0.25f, 0.25f, 0.4f) : new Color(0.9f, 0.9f, 1f);
+
+        DrawCircle(center + new Vector2(0f, cell * 0.04f), cell * 0.36f, new Color(0f, 0f, 0f, 0.2f));
+        DrawCircle(center, cell * 0.36f, edge);
+        DrawCircle(center, cell * 0.32f, fill);
+
+        var letter = piece.Type switch
+        {
+            PieceType.Pawn => "P",
+            PieceType.Knight => "N",
+            PieceType.Bishop => "B",
+            PieceType.Rook => "R",
+            PieceType.Queen => "Q",
+            _ => "K",
+        };
+        var font = ThemeDB.FallbackFont;
+        var fontSize = (int)(cell * 0.42f);
+        DrawString(font, center + new Vector2(-cell * 0.5f, fontSize * 0.35f), letter,
+            HorizontalAlignment.Center, cell, fontSize, white ? Ink : Colors.White);
+    }
+
+    private void DrawPanel(Vector2 size)
+    {
+        var left = _boardRect.End.X + 40f;
+        var panel = new Rect2(left, 24f, size.X - left - 24f, size.Y - 48f);
+        DrawRect(panel, PanelColor);
+
+        var font = ThemeDB.FallbackFont;
+        DrawString(font, panel.Position + new Vector2(20f, 44f), _stepIndex >= 0 ? "Pawn Village" : "Free Play",
+            HorizontalAlignment.Left, panel.Size.X - 40f, 30, Ink);
+        DrawMultilineString(font, panel.Position + new Vector2(20f, 92f), _message,
+            HorizontalAlignment.Left, panel.Size.X - 40f, 24, -1, Ink);
+
+        var buttonHeight = 56f;
+        _restartButton = new Rect2(panel.Position.X + 20f, panel.End.Y - 2 * buttonHeight - 36f, panel.Size.X - 40f, buttonHeight);
+        _freePlayButton = new Rect2(panel.Position.X + 20f, panel.End.Y - buttonHeight - 20f, panel.Size.X - 40f, buttonHeight);
+        DrawButton(_restartButton, "Restart lesson");
+        DrawButton(_freePlayButton, "Free play");
+    }
+
+    private void DrawButton(Rect2 rect, string label)
+    {
+        DrawRect(rect, new Color(0.3f, 0.6f, 0.9f));
+        DrawString(ThemeDB.FallbackFont, rect.Position + new Vector2(0f, rect.Size.Y * 0.65f), label,
+            HorizontalAlignment.Center, rect.Size.X, 24, Colors.White);
+    }
+
+    // ----- Geometry -----
+
+    private Rect2 SquareRect(int square, float cell)
+    {
+        var x = _boardRect.Position.X + Square.File(square) * cell;
+        var y = _boardRect.Position.Y + (7 - Square.Rank(square)) * cell;
+        return new Rect2(x, y, cell, cell);
+    }
+
+    private int SquareAt(Vector2 pos)
+    {
+        if (!_boardRect.HasPoint(pos))
+        {
+            return -1;
+        }
+        var cell = _boardRect.Size.X / 8f;
+        var file = (int)((pos.X - _boardRect.Position.X) / cell);
+        var rank = 7 - (int)((pos.Y - _boardRect.Position.Y) / cell);
+        return Square.Of(Math.Clamp(file, 0, 7), Math.Clamp(rank, 0, 7));
+    }
+}

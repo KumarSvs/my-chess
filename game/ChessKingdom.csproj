@@ -1,0 +1,16 @@
+<Project Sdk="Godot.NET.Sdk/4.5.0">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>ChessKingdom.Game</RootNamespace>
+    <AssemblyName>ChessKingdom</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\src\Chess.Core\Chess.Core.csproj" />
+  </ItemGroup>
+
+</Project>
