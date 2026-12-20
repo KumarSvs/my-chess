@@ -51,6 +51,10 @@ public partial class Main : Node2D
             _sfx[name] = player;
         }
 
+        _voicePlayer = new AudioStreamPlayer();
+        _voicePlayer.Finished += PlayNextClip;
+        AddChild(_voicePlayer);
+
         LoadVoices();
 
         StartLesson();
@@ -94,7 +98,7 @@ public partial class Main : Node2D
         }
         _voiceIndex = (_voiceIndex + 1) % _voices.Count;
         _voice = _voices[_voiceIndex].Id;
-        Speak("Hi, I'm Hoot! Do you like my voice?");
+        Speak("Hi, I'm Hoot! Do you like my voice?", Array.Empty<string>());
     }
 
     private void PlaySound(string name)
@@ -106,23 +110,70 @@ public partial class Main : Node2D
     }
 
     /// <summary>Hoot talks: shows the words and reads them aloud with the device's text-to-speech.</summary>
-    private void SetMessage(string text, bool speak = true)
+    private void SetMessage(string text, bool speak = true, params string[] clipIds)
     {
         _message = text;
+        _clipIds = clipIds;
         if (speak)
         {
-            Speak(text);
+            Speak(text, clipIds);
         }
     }
 
-    private void Speak(string text)
+    private string[] _clipIds = Array.Empty<string>();
+    private readonly Queue<AudioStream> _voiceQueue = new();
+    private AudioStreamPlayer _voicePlayer = null!;
+
+    /// <summary>
+    /// Plays recorded clips (res://audio/voice/{id}.ogg, .mp3 or .wav) when every one of the line's
+    /// clips exists, otherwise reads the text with the device's text-to-speech.
+    /// </summary>
+    private void Speak(string text, string[] clipIds)
     {
         if (_muted)
         {
             return;
         }
+
         DisplayServer.TtsStop();
-        DisplayServer.TtsSpeak(text, _voice, 90, 1.7f, 0.95f, 0, true);
+        _voicePlayer.Stop();
+        _voiceQueue.Clear();
+
+        var clips = clipIds.Select(LoadClip).ToList();
+        if (clips.Count > 0 && clips.All(c => c is not null))
+        {
+            foreach (var clip in clips)
+            {
+                _voiceQueue.Enqueue(clip!);
+            }
+            PlayNextClip();
+        }
+        else
+        {
+            DisplayServer.TtsSpeak(text, _voice, 90, 1.7f, 0.95f, 0, true);
+        }
+    }
+
+    private void PlayNextClip()
+    {
+        if (_voiceQueue.Count > 0)
+        {
+            _voicePlayer.Stream = _voiceQueue.Dequeue();
+            _voicePlayer.Play();
+        }
+    }
+
+    private static AudioStream? LoadClip(string id)
+    {
+        foreach (var extension in new[] { "ogg", "mp3", "wav" })
+        {
+            var path = $"res://audio/voice/{id}.{extension}";
+            if (ResourceLoader.Exists(path))
+            {
+                return GD.Load<AudioStream>(path);
+            }
+        }
+        return null;
     }
 
     public override void _Process(double delta)
@@ -164,7 +215,7 @@ public partial class Main : Node2D
         _stepIndex = -1;
         _position = ChessPosition.Start();
         ClearSelection();
-        SetMessage("Free play! Take turns moving. White goes first.");
+        SetMessage("Free play! Take turns moving. White goes first.", true, "free_play_start");
     }
 
     private void LoadStep()
@@ -173,7 +224,7 @@ public partial class Main : Node2D
         _position = ChessPosition.FromFen(step.Fen);
         ClearSelection();
         _animT = 1f;
-        SetMessage(step.Text);
+        SetMessage(step.Text, true, $"step{_stepIndex + 1}");
     }
 
     private void ClearSelection()
@@ -189,12 +240,12 @@ public partial class Main : Node2D
     {
         if (_restartButton.HasPoint(pos)) { StartLesson(); return; }
         if (_freePlayButton.HasPoint(pos)) { StartFreePlay(); return; }
-        if (_repeatButton.HasPoint(pos)) { Speak(_message); return; }
+        if (_repeatButton.HasPoint(pos)) { Speak(_message, _clipIds); return; }
         if (_voiceButton.HasPoint(pos)) { NextVoice(); return; }
         if (_muteButton.HasPoint(pos))
         {
             _muted = !_muted;
-            if (_muted) DisplayServer.TtsStop();
+            if (_muted) { DisplayServer.TtsStop(); _voicePlayer.Stop(); }
             return;
         }
 
@@ -307,19 +358,19 @@ public partial class Main : Node2D
                 if (_stepIndex >= PawnVillage.Steps.Count)
                 {
                     StartFreePlay();
-                    SetMessage("Pawn Village saved! You taught Pip everything. Now play a real game: take turns moving.");
+                    SetMessage("Pawn Village saved! You taught Pip everything. Now play a real game: take turns moving.", true, "pawn_village_saved");
                 }
                 else
                 {
                     LoadStep();
-                    SetMessage("Hooray! " + _message);
+                    SetMessage("Hooray! " + _message, true, "hooray", $"step{_stepIndex + 1}");
                 }
             }
             else
             {
                 PlaySound("wrong");
                 LoadStep();
-                SetMessage("Nice move, but let's try the lesson again. " + _message);
+                SetMessage("Nice move, but let's try the lesson again. " + _message, true, "retry", $"step{_stepIndex + 1}");
             }
             return;
         }
@@ -334,7 +385,16 @@ public partial class Main : Node2D
             GameStatus.DrawFiftyMoves or GameStatus.DrawInsufficientMaterial => "It's a draw. Well played!",
             _ => $"{side}'s turn.",
         };
-        SetMessage(text, speak: status != GameStatus.InProgress);
+        var sideId = side.ToLowerInvariant();
+        var clipId = status switch
+        {
+            GameStatus.Check => $"check_{sideId}",
+            GameStatus.Checkmate => $"checkmate_{sideId}",
+            GameStatus.Stalemate => "stalemate",
+            GameStatus.DrawFiftyMoves or GameStatus.DrawInsufficientMaterial => "draw",
+            _ => string.Empty,
+        };
+        SetMessage(text, status != GameStatus.InProgress, clipId.Length > 0 ? new[] { clipId } : Array.Empty<string>());
     }
 
     // ----- Drawing -----
