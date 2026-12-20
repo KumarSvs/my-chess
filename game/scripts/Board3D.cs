@@ -11,17 +11,21 @@ namespace ChessKingdom.Game;
 public partial class Board3D : Node3D
 {
     // Camera tuning. Larger pitch looks more from above; larger distance shows more of the scene.
-    private const float CameraPitchDegrees = 55f;
-    private const float CameraDistance = 13.5f;
+    // The distance is worked out automatically so the whole board (with its letters and numbers) fits
+    // in the left part of the screen; the pitch is the angle you look down at the board.
+    private const float CameraPitchDegrees = 58f;
     private const float CameraFov = 34f;
     private const float BoardScreenCenterX = 0.31f; // where the board centre sits across the screen (0 = left, 1 = right)
+    private const float BoardWidthWithLabels = 10.6f; // world units across the near edge, including labels
+    private const float BoardHeightWithPieces = 10.0f; // world units top to bottom on screen, including piece heights
+    private const float PieceScale = 1.35f;
 
     private const float MoveSeconds = 0.3f;
-    private const float PickPlaneHeight = 0.3f;
-    private const float DragHeight = 0.7f;
+    private const float PickPlaneHeight = 0.4f;
+    private const float DragHeight = 0.9f;
 
-    private static readonly Color LightSquare = new(0.97f, 0.9f, 0.72f);
-    private static readonly Color DarkSquare = new(0.58f, 0.4f, 0.26f);
+    private static readonly Color LightSquare = new(0.9f, 0.8f, 0.58f);
+    private static readonly Color DarkSquare = new(0.46f, 0.3f, 0.19f);
 
     private Camera3D _camera = null!;
     private Node3D _pieces = null!;
@@ -44,8 +48,8 @@ public partial class Board3D : Node3D
 
     public override void _Ready()
     {
-        _whiteMaterial = Lit(new Color(1f, 0.97f, 0.88f), 0.35f);
-        _blackMaterial = Lit(new Color(0.37f, 0.31f, 0.64f), 0.35f);
+        _whiteMaterial = Lit(new Color(0.93f, 0.9f, 0.82f), 0.5f);
+        _blackMaterial = Lit(new Color(0.34f, 0.28f, 0.6f), 0.5f);
         _whiteFaceMaterial = Lit(new Color(0.12f, 0.1f, 0.28f), 0.6f);
         _blackFaceMaterial = Lit(new Color(1f, 1f, 1f), 0.6f);
 
@@ -214,15 +218,17 @@ public partial class Board3D : Node3D
             BackgroundColor = new Color(0.55f, 0.78f, 0.93f),
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = new Color(1f, 1f, 1f),
-            AmbientLightEnergy = 0.55f,
+            AmbientLightEnergy = 0.5f,
+            TonemapMode = Godot.Environment.ToneMapper.Filmic,
         };
         AddChild(new WorldEnvironment { Environment = env });
 
         AddChild(new DirectionalLight3D
         {
-            RotationDegrees = new Vector3(-55f, -30f, 0f),
-            LightEnergy = 1.1f,
+            RotationDegrees = new Vector3(-50f, -25f, 0f),
+            LightEnergy = 0.75f,
             ShadowEnabled = true,
+            ShadowBlur = 2f,
         });
 
         _camera = new Camera3D { Fov = CameraFov, Current = true };
@@ -232,7 +238,7 @@ public partial class Board3D : Node3D
         var meadow = new MeshInstance3D
         {
             Mesh = new PlaneMesh { Size = new Vector2(80f, 80f) },
-            MaterialOverride = Lit(new Color(0.45f, 0.75f, 0.35f), 1f),
+            MaterialOverride = Lit(new Color(0.36f, 0.6f, 0.3f), 1f),
             Position = new Vector3(0f, -0.35f, 0f),
         };
         AddChild(meadow);
@@ -242,11 +248,21 @@ public partial class Board3D : Node3D
     {
         var size = GetViewport().GetVisibleRect().Size;
         var aspect = size.Y > 0 ? size.X / size.Y : 16f / 9f;
-        var viewHeight = 2f * CameraDistance * Mathf.Tan(Mathf.DegToRad(CameraFov / 2f));
-        var shift = (0.5f - BoardScreenCenterX) * viewHeight * aspect;
-
+        var tanHalf = Mathf.Tan(Mathf.DegToRad(CameraFov / 2f));
         var pitch = Mathf.DegToRad(CameraPitchDegrees);
-        _camera.Position = new Vector3(shift, CameraDistance * Mathf.Sin(pitch), CameraDistance * Mathf.Cos(pitch));
+
+        // Distance so the near edge (with labels) fits in the board's share of the screen width,
+        // and the board with its pieces fits the screen height.
+        var boardShare = 2f * BoardScreenCenterX * 0.96f;
+        var depthForWidth = BoardWidthWithLabels / boardShare / (2f * tanHalf * aspect);
+        var distanceForWidth = depthForWidth + 4.3f * Mathf.Cos(pitch);
+        var distanceForHeight = BoardHeightWithPieces / (2f * tanHalf);
+        var distance = Mathf.Max(distanceForWidth, distanceForHeight);
+
+        var viewWidth = 2f * distance * tanHalf * aspect;
+        var shift = (0.5f - BoardScreenCenterX) * viewWidth;
+
+        _camera.Position = new Vector3(shift, distance * Mathf.Sin(pitch), distance * Mathf.Cos(pitch));
         _camera.RotationDegrees = new Vector3(-CameraPitchDegrees, 0f, 0f);
     }
 
@@ -279,7 +295,7 @@ public partial class Board3D : Node3D
 
     private Node3D BuildPiece(Piece piece)
     {
-        var root = new Node3D();
+        var root = new Node3D { Scale = new Vector3(PieceScale, PieceScale, PieceScale) };
         var white = piece.Color == PieceColor.White;
         var body = white ? _whiteMaterial : _blackMaterial;
         var face = white ? _whiteFaceMaterial : _blackFaceMaterial;
@@ -382,8 +398,8 @@ public partial class Board3D : Node3D
     /// <summary>Two eyes and a small smile on the side that faces the camera.</summary>
     private static void AddFace(Node3D parent, float y, float z, float spread, Material material, bool mouth = true)
     {
-        AddSphere(parent, 0.03f, y, material, null, new Vector3(-spread, 0f, z));
-        AddSphere(parent, 0.03f, y, material, null, new Vector3(spread, 0f, z));
+        AddSphere(parent, 0.04f, y, material, null, new Vector3(-spread, 0f, z));
+        AddSphere(parent, 0.04f, y, material, null, new Vector3(spread, 0f, z));
         if (mouth)
         {
             AddBox(parent, new Vector3(0.09f, 0.014f, 0.012f), new Vector3(0f, y - 0.07f, z - 0.005f), material);

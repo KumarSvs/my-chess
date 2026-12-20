@@ -434,7 +434,7 @@ public partial class Main : Node2D
         var step = PawnVillage.Steps[_stepIndex];
         foreach (var square in HeroSquares())
         {
-            var at = _board.ToScreen(_board.SquareCenter(square) + new Vector3(0f, 1.45f, 0f));
+            var at = _board.ToScreen(_board.SquareCenter(square) + new Vector3(0f, 1.75f, 0f));
             DrawHeroTag(step.HeroName, at);
         }
     }
