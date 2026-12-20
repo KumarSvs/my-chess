@@ -178,8 +178,37 @@ public partial class Main : Node2D
         return null;
     }
 
+    // After a lesson step the game pauses so children can see what happened before it moves on.
+    private const float SuccessPauseSeconds = 2.6f;
+    private const float RetryPauseSeconds = 1.8f;
+    private float _pause;
+    private Action? _afterPause;
+    private int _lastMoveTo = -1;
+
+    private void PauseThen(float seconds, Action then)
+    {
+        _pause = seconds;
+        _afterPause = then;
+    }
+
+    private void ClearPause()
+    {
+        _pause = 0f;
+        _afterPause = null;
+    }
+
     public override void _Process(double delta)
     {
+        if (_afterPause is not null)
+        {
+            _pause -= (float)delta;
+            if (_pause <= 0f)
+            {
+                var next = _afterPause;
+                _afterPause = null;
+                next();
+            }
+        }
         QueueRedraw();
     }
 
@@ -231,6 +260,7 @@ public partial class Main : Node2D
 
     private void StartFreePlay()
     {
+        ClearPause();
         _stepIndex = -1;
         _position = ChessPosition.Start();
         ClearSelection();
@@ -240,6 +270,7 @@ public partial class Main : Node2D
 
     private void LoadStep()
     {
+        ClearPause();
         var step = CurrentStep;
         _position = ChessPosition.FromFen(step.Fen);
         ClearSelection();
@@ -287,6 +318,11 @@ public partial class Main : Node2D
         {
             _muted = !_muted;
             if (_muted) { DisplayServer.TtsStop(); _voicePlayer.Stop(); }
+            return;
+        }
+
+        if (_afterPause is not null)
+        {
             return;
         }
 
@@ -383,8 +419,33 @@ public partial class Main : Node2D
         PlaySound(move.Promotion is not null ? "promote" : CountPieces() < piecesBefore ? "capture" : "move");
         ClearSelection();
         Refresh(move.From, move.To);
+        _lastMoveTo = move.To;
         AfterMove();
         return true;
+    }
+
+    private void AdvanceAfterSuccess()
+    {
+        _stepIndex++;
+        if (_stepIndex < CurrentChapter.Steps.Count)
+        {
+            LoadStep();
+            return;
+        }
+
+        var finished = CurrentChapter;
+        _chapterIndex++;
+        _stepIndex = 0;
+        if (_chapterIndex >= Chapters.All.Count)
+        {
+            StartFreePlay();
+            SetMessage(finished.DoneText, true, finished.DoneClipId);
+        }
+        else
+        {
+            LoadStep();
+            SetMessage(finished.DoneText + " " + _message, true, finished.DoneClipId, CurrentStep.ClipId);
+        }
     }
 
     private void AfterMove()
@@ -394,34 +455,16 @@ public partial class Main : Node2D
             if (CurrentStep.IsComplete(_position))
             {
                 PlaySound("success");
-                _stepIndex++;
-                if (_stepIndex >= CurrentChapter.Steps.Count)
-                {
-                    var finished = CurrentChapter;
-                    _chapterIndex++;
-                    _stepIndex = 0;
-                    if (_chapterIndex >= Chapters.All.Count)
-                    {
-                        StartFreePlay();
-                        SetMessage(finished.DoneText, true, finished.DoneClipId);
-                    }
-                    else
-                    {
-                        LoadStep();
-                        SetMessage(finished.DoneText + " " + _message, true, finished.DoneClipId, CurrentStep.ClipId);
-                    }
-                }
-                else
-                {
-                    LoadStep();
-                    SetMessage("Hooray! " + _message, true, "hooray", CurrentStep.ClipId);
-                }
+                _board.Celebrate(_lastMoveTo);
+                SetMessage("Hooray!", true, "hooray");
+                var chapterDone = _stepIndex + 1 >= CurrentChapter.Steps.Count;
+                PauseThen(chapterDone ? SuccessPauseSeconds + 0.8f : SuccessPauseSeconds, AdvanceAfterSuccess);
             }
             else
             {
                 PlaySound("wrong");
-                LoadStep();
-                SetMessage("Nice move, but let's try the lesson again. " + _message, true, "retry", CurrentStep.ClipId);
+                SetMessage("Nice move, but let's try the lesson again.", true, "retry");
+                PauseThen(RetryPauseSeconds, LoadStep);
             }
             return;
         }

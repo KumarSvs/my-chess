@@ -215,6 +215,22 @@ public partial class Board3D : Node3D
 
     public void EndDrag() => SeatSelected();
 
+    /// <summary>A little happy bounce for a piece, used when a lesson step is done.</summary>
+    public void Celebrate(int square)
+    {
+        if (!_pieceNodes.TryGetValue(square, out var node))
+        {
+            return;
+        }
+        var baseScale = node.Scale;
+        var tween = node.CreateTween();
+        for (var i = 0; i < 3; i++)
+        {
+            tween.TweenProperty(node, "scale", baseScale * 1.3f, 0.18);
+            tween.TweenProperty(node, "scale", baseScale, 0.18);
+        }
+    }
+
     public void Wobble(int square)
     {
         if (!_pieceNodes.TryGetValue(square, out var node))
