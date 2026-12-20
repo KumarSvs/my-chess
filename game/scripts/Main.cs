@@ -40,6 +40,7 @@ public partial class Main : Node2D
     private string _voice = string.Empty;
     private Rect2 _repeatButton;
     private Rect2 _muteButton;
+    private Rect2 _voiceButton;
 
     public override void _Ready()
     {
@@ -50,10 +51,50 @@ public partial class Main : Node2D
             _sfx[name] = player;
         }
 
-        var voices = DisplayServer.TtsGetVoicesForLanguage("en");
-        _voice = voices.Length > 0 ? voices[0] : string.Empty;
+        LoadVoices();
 
         StartLesson();
+    }
+
+    private static readonly string[] FemaleVoiceHints =
+    {
+        "female", "zira", "hazel", "susan", "aria", "jenny", "samantha", "karen", "moira",
+        "tessa", "serena", "fiona", "libby", "sonia", "ava", "emma", "heera", "veena",
+    };
+
+    private readonly List<(string Name, string Id)> _voices = new();
+    private int _voiceIndex;
+
+    /// <summary>Finds English voices and starts on one that sounds female, since a girl's voice suits Hoot best.</summary>
+    private void LoadVoices()
+    {
+        foreach (var voice in DisplayServer.TtsGetVoices())
+        {
+            var language = voice.TryGetValue("language", out var lang) ? lang.AsString() : string.Empty;
+            if (!language.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var name = voice.TryGetValue("name", out var n) ? n.AsString() : string.Empty;
+            var id = voice.TryGetValue("id", out var i) ? i.AsString() : string.Empty;
+            _voices.Add((name, id));
+        }
+
+        var preferred = _voices.FindIndex(v =>
+            FemaleVoiceHints.Any(h => (v.Name + " " + v.Id).Contains(h, StringComparison.OrdinalIgnoreCase)));
+        _voiceIndex = Math.Max(0, preferred);
+        _voice = _voices.Count > 0 ? _voices[_voiceIndex].Id : string.Empty;
+    }
+
+    private void NextVoice()
+    {
+        if (_voices.Count == 0)
+        {
+            return;
+        }
+        _voiceIndex = (_voiceIndex + 1) % _voices.Count;
+        _voice = _voices[_voiceIndex].Id;
+        Speak("Hi, I'm Hoot! Do you like my voice?");
     }
 
     private void PlaySound(string name)
@@ -81,7 +122,7 @@ public partial class Main : Node2D
             return;
         }
         DisplayServer.TtsStop();
-        DisplayServer.TtsSpeak(text, _voice, 90, 1.35f, 0.9f, 0, true);
+        DisplayServer.TtsSpeak(text, _voice, 90, 1.7f, 0.95f, 0, true);
     }
 
     public override void _Process(double delta)
@@ -149,6 +190,7 @@ public partial class Main : Node2D
         if (_restartButton.HasPoint(pos)) { StartLesson(); return; }
         if (_freePlayButton.HasPoint(pos)) { StartFreePlay(); return; }
         if (_repeatButton.HasPoint(pos)) { Speak(_message); return; }
+        if (_voiceButton.HasPoint(pos)) { NextVoice(); return; }
         if (_muteButton.HasPoint(pos))
         {
             _muted = !_muted;
@@ -422,16 +464,18 @@ public partial class Main : Node2D
         DrawMultilineString(font, panel.Position + new Vector2(20f, 92f), _message,
             HorizontalAlignment.Left, panel.Size.X - 40f, 24, -1, Ink);
 
-        const float buttonHeight = 48f;
-        const float gap = 12f;
+        const float buttonHeight = 44f;
+        const float gap = 10f;
         var x = panel.Position.X + 20f;
         var width = panel.Size.X - 40f;
-        var y = panel.End.Y - 20f - 4 * buttonHeight - 3 * gap;
+        var y = panel.End.Y - 20f - 5 * buttonHeight - 4 * gap;
         _repeatButton = new Rect2(x, y, width, buttonHeight);
-        _muteButton = new Rect2(x, y + buttonHeight + gap, width, buttonHeight);
-        _restartButton = new Rect2(x, y + 2 * (buttonHeight + gap), width, buttonHeight);
-        _freePlayButton = new Rect2(x, y + 3 * (buttonHeight + gap), width, buttonHeight);
+        _voiceButton = new Rect2(x, y + (buttonHeight + gap), width, buttonHeight);
+        _muteButton = new Rect2(x, y + 2 * (buttonHeight + gap), width, buttonHeight);
+        _restartButton = new Rect2(x, y + 3 * (buttonHeight + gap), width, buttonHeight);
+        _freePlayButton = new Rect2(x, y + 4 * (buttonHeight + gap), width, buttonHeight);
         DrawButton(_repeatButton, "Hear Hoot again");
+        DrawButton(_voiceButton, "Change Hoot's voice");
         DrawButton(_muteButton, _muted ? "Sound: off" : "Sound: on");
         DrawButton(_restartButton, "Restart lesson");
         DrawButton(_freePlayButton, "Free play");
