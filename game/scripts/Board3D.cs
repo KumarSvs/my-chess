@@ -17,15 +17,15 @@ public partial class Board3D : Node3D
     private const float CameraFov = 34f;
     private const float BoardScreenCenterX = 0.31f; // where the board centre sits across the screen (0 = left, 1 = right)
     private const float BoardWidthWithLabels = 10.6f; // world units across the near edge, including labels
-    private const float BoardHeightWithPieces = 10.0f; // world units top to bottom on screen, including piece heights
+    private const float BoardHeightWithPieces = 11.5f; // world units top to bottom on screen, including piece heights
     private const float PieceScale = 1.35f;
 
     private const float MoveSeconds = 0.3f;
     private const float PickPlaneHeight = 0.4f;
     private const float DragHeight = 0.9f;
 
-    private static readonly Color LightSquare = new(0.9f, 0.8f, 0.58f);
-    private static readonly Color DarkSquare = new(0.46f, 0.3f, 0.19f);
+    private static readonly Color LightSquare = new(0.8f, 0.7f, 0.5f);
+    private static readonly Color DarkSquare = new(0.5f, 0.31f, 0.18f);
 
     private Camera3D _camera = null!;
     private Node3D _pieces = null!;
@@ -48,8 +48,8 @@ public partial class Board3D : Node3D
 
     public override void _Ready()
     {
-        _whiteMaterial = Lit(new Color(0.93f, 0.9f, 0.82f), 0.5f);
-        _blackMaterial = Lit(new Color(0.34f, 0.28f, 0.6f), 0.5f);
+        _whiteMaterial = Lit(new Color(0.74f, 0.74f, 0.8f), 0.6f);
+        _blackMaterial = Lit(new Color(0.3f, 0.25f, 0.55f), 0.6f);
         _whiteFaceMaterial = Lit(new Color(0.12f, 0.1f, 0.28f), 0.6f);
         _blackFaceMaterial = Lit(new Color(1f, 1f, 1f), 0.6f);
 
@@ -218,7 +218,7 @@ public partial class Board3D : Node3D
             BackgroundColor = new Color(0.55f, 0.78f, 0.93f),
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = new Color(1f, 1f, 1f),
-            AmbientLightEnergy = 0.5f,
+            AmbientLightEnergy = 0.35f,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
         };
         AddChild(new WorldEnvironment { Environment = env });
@@ -226,9 +226,10 @@ public partial class Board3D : Node3D
         AddChild(new DirectionalLight3D
         {
             RotationDegrees = new Vector3(-50f, -25f, 0f),
-            LightEnergy = 0.75f,
+            LightEnergy = 0.55f,
             ShadowEnabled = true,
             ShadowBlur = 2f,
+            DirectionalShadowMaxDistance = 30f,
         });
 
         _camera = new Camera3D { Fov = CameraFov, Current = true };
@@ -238,7 +239,7 @@ public partial class Board3D : Node3D
         var meadow = new MeshInstance3D
         {
             Mesh = new PlaneMesh { Size = new Vector2(80f, 80f) },
-            MaterialOverride = Lit(new Color(0.36f, 0.6f, 0.3f), 1f),
+            MaterialOverride = Lit(new Color(0.3f, 0.5f, 0.26f), 1f),
             Position = new Vector3(0f, -0.35f, 0f),
         };
         AddChild(meadow);

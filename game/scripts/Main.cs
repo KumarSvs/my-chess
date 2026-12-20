@@ -439,14 +439,24 @@ public partial class Main : Node2D
         }
     }
 
+    /// <summary>A see-through thought bubble: a rounded cloud with two small dots leading down to the piece.</summary>
     private void DrawHeroTag(string name, Vector2 center)
     {
         var font = ThemeDB.FallbackFont;
-        const int fontSize = 24;
-        const float width = 84f;
-        var tag = new Rect2(center.X - width / 2f, center.Y - fontSize - 4f, width, fontSize + 12f);
-        DrawRect(tag, new Color(1f, 0.75f, 0.1f));
-        DrawString(font, new Vector2(tag.Position.X, tag.Position.Y + fontSize), name,
+        const int fontSize = 26;
+        const float width = 110f;
+        const float height = 44f;
+
+        var bubble = new StyleBoxFlat { BgColor = new Color(1f, 1f, 1f, 0.45f), BorderColor = new Color(1f, 1f, 1f, 0.9f) };
+        bubble.SetCornerRadiusAll(22);
+        bubble.SetBorderWidthAll(3);
+        var rect = new Rect2(center.X - width / 2f, center.Y - height - 26f, width, height);
+        DrawStyleBox(bubble, rect);
+
+        DrawCircle(new Vector2(center.X, rect.End.Y + 9f), 7f, new Color(1f, 1f, 1f, 0.55f));
+        DrawCircle(new Vector2(center.X, rect.End.Y + 21f), 4f, new Color(1f, 1f, 1f, 0.55f));
+
+        DrawString(font, new Vector2(rect.Position.X, rect.Position.Y + fontSize + 2f), name,
             HorizontalAlignment.Center, width, fontSize, Ink);
     }
 
