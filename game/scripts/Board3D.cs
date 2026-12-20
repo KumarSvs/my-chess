@@ -325,29 +325,66 @@ public partial class Board3D : Node3D
         _camera.RotationDegrees = new Vector3(-CameraPitchDegrees, 0f, 0f);
     }
 
+    private sealed record BoardTheme(string Name, Material Light, Material Dark, Material Frame);
+
+    private readonly List<BoardTheme> _boardThemes = new();
+    private readonly List<(MeshInstance3D Tile, bool IsLight)> _tiles = new();
+    private MeshInstance3D _frame = null!;
+    private int _boardThemeIndex;
+
+    public int BoardThemeCount => _boardThemes.Count;
+    public int BoardThemeIndex => _boardThemeIndex;
+    public string BoardThemeName => _boardThemes[_boardThemeIndex].Name;
+
+    /// <summary>Changes the board colours: 0 wood, 1 green and off-white, 2 white and dark grey.</summary>
+    public void SetBoardTheme(int index)
+    {
+        _boardThemeIndex = ((index % _boardThemes.Count) + _boardThemes.Count) % _boardThemes.Count;
+        var theme = _boardThemes[_boardThemeIndex];
+        _frame.MaterialOverride = theme.Frame;
+        foreach (var (tile, isLight) in _tiles)
+        {
+            tile.MaterialOverride = isLight ? theme.Light : theme.Dark;
+        }
+    }
+
     private void BuildBoard()
     {
-        var frame = new MeshInstance3D
+        _boardThemes.Add(new BoardTheme(
+            "Wood",
+            PieceMeshes.Wood(new Color(0.84f, 0.8f, 0.72f), new Color(0.78f, 0.74f, 0.66f), 0.6f, new Vector2(1f, 1f), 3),
+            PieceMeshes.Wood(new Color(0.3f, 0.22f, 0.18f), new Color(0.22f, 0.16f, 0.13f), 0.6f, new Vector2(1f, 1f), 4),
+            PieceMeshes.Wood(new Color(0.5f, 0.34f, 0.22f), new Color(0.36f, 0.24f, 0.15f), 0.5f, new Vector2(3f, 1f), 5)));
+        _boardThemes.Add(new BoardTheme(
+            "Green",
+            Lit(new Color(0.88f, 0.88f, 0.78f), 0.7f),
+            Lit(new Color(0.4f, 0.55f, 0.32f), 0.7f),
+            Lit(new Color(0.2f, 0.26f, 0.18f), 0.6f)));
+        _boardThemes.Add(new BoardTheme(
+            "Grey",
+            Lit(new Color(0.86f, 0.86f, 0.88f), 0.7f),
+            Lit(new Color(0.27f, 0.28f, 0.32f), 0.7f),
+            Lit(new Color(0.12f, 0.12f, 0.14f), 0.6f)));
+
+        _frame = new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = new Vector3(9.0f, 0.3f, 9.0f) },
-            MaterialOverride = PieceMeshes.Wood(new Color(0.5f, 0.34f, 0.22f), new Color(0.36f, 0.24f, 0.15f), 0.5f, new Vector2(3f, 1f), 5),
             Position = new Vector3(0f, -0.17f, 0f),
         };
-        AddChild(frame);
+        AddChild(_frame);
 
-        var lightMaterial = PieceMeshes.Wood(new Color(0.84f, 0.8f, 0.72f), new Color(0.78f, 0.74f, 0.66f), 0.6f, new Vector2(1f, 1f), 3);
-        var darkMaterial = PieceMeshes.Wood(new Color(0.3f, 0.22f, 0.18f), new Color(0.22f, 0.16f, 0.13f), 0.6f, new Vector2(1f, 1f), 4);
         for (var square = 0; square < 64; square++)
         {
             var isLight = (Square.File(square) + Square.Rank(square)) % 2 == 1;
             var tile = new MeshInstance3D
             {
                 Mesh = new BoxMesh { Size = new Vector3(1f, 0.2f, 1f) },
-                MaterialOverride = isLight ? lightMaterial : darkMaterial,
                 Position = SquareCenter(square) + new Vector3(0f, -0.1f, 0f),
             };
             AddChild(tile);
+            _tiles.Add((tile, isLight));
         }
+        SetBoardTheme(0);
     }
 
     // ----- Pieces -----

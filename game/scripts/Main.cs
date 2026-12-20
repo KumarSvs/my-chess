@@ -39,6 +39,7 @@ public partial class Main : Node2D
     private Rect2 _voiceButton;
     private Rect2 _nextButton;
     private Rect2 _viewButton;
+    private Rect2 _boardButton;
 
     public override void _Ready()
     {
@@ -59,7 +60,11 @@ public partial class Main : Node2D
         LoadVoices();
 
         // The 3D board finishes building after its children are ready, so start the lesson a moment later.
-        Callable.From(StartLesson).CallDeferred();
+        Callable.From(() =>
+        {
+            LoadSettings();
+            StartLesson();
+        }).CallDeferred();
     }
 
     private static readonly string[] FemaleVoiceHints =
@@ -101,6 +106,30 @@ public partial class Main : Node2D
         _voiceIndex = (_voiceIndex + 1) % _voices.Count;
         _voice = _voices[_voiceIndex].Id;
         Speak("Hi, I'm Hoot! Do you like my voice?", Array.Empty<string>());
+    }
+
+    private const string SettingsPath = "user://settings.cfg";
+
+    /// <summary>Remembers the view, board colours and sound choice between runs.</summary>
+    private void SaveSettings()
+    {
+        var config = new ConfigFile();
+        config.SetValue("display", "flat", _board.Flat);
+        config.SetValue("display", "board_theme", _board.BoardThemeIndex);
+        config.SetValue("audio", "muted", _muted);
+        config.Save(SettingsPath);
+    }
+
+    private void LoadSettings()
+    {
+        var config = new ConfigFile();
+        if (config.Load(SettingsPath) != Error.Ok)
+        {
+            return;
+        }
+        _board.SetBoardTheme((int)config.GetValue("display", "board_theme", 0));
+        _board.SetFlat((bool)config.GetValue("display", "flat", false));
+        _muted = (bool)config.GetValue("audio", "muted", false);
     }
 
     private void PlaySound(string name)
@@ -309,6 +338,13 @@ public partial class Main : Node2D
             _board.SetFlat(!_board.Flat);
             ClearSelection();
             Refresh();
+            SaveSettings();
+            return;
+        }
+        if (_boardButton.HasPoint(pos))
+        {
+            _board.SetBoardTheme(_board.BoardThemeIndex + 1);
+            SaveSettings();
             return;
         }
         if (_freePlayButton.HasPoint(pos)) { StartFreePlay(); return; }
@@ -318,6 +354,7 @@ public partial class Main : Node2D
         {
             _muted = !_muted;
             if (_muted) { DisplayServer.TtsStop(); _voicePlayer.Stop(); }
+            SaveSettings();
             return;
         }
 
@@ -565,23 +602,25 @@ public partial class Main : Node2D
         DrawMultilineString(font, panel.Position + new Vector2(20f, 92f), _message,
             HorizontalAlignment.Left, panel.Size.X - 40f, 24, -1, Ink);
 
-        const float buttonHeight = 38f;
-        const float gap = 6f;
+        const float buttonHeight = 34f;
+        const float gap = 5f;
         var x = panel.Position.X + 20f;
         var width = panel.Size.X - 40f;
-        var y = panel.End.Y - 16f - 7 * buttonHeight - 6 * gap;
+        var y = panel.End.Y - 14f - 8 * buttonHeight - 7 * gap;
         Rect2 Slot(int i) => new(x, y + i * (buttonHeight + gap), width, buttonHeight);
         _repeatButton = Slot(0);
         _voiceButton = Slot(1);
         _muteButton = Slot(2);
         _viewButton = Slot(3);
-        _restartButton = Slot(4);
-        _nextButton = Slot(5);
-        _freePlayButton = Slot(6);
+        _boardButton = Slot(4);
+        _restartButton = Slot(5);
+        _nextButton = Slot(6);
+        _freePlayButton = Slot(7);
         DrawButton(_repeatButton, "Hear Hoot again");
         DrawButton(_voiceButton, "Change Hoot's voice");
         DrawButton(_muteButton, _muted ? "Sound: off" : "Sound: on");
         DrawButton(_viewButton, _board.Flat ? "View: 2D (tap for 3D)" : "View: 3D (tap for 2D)");
+        DrawButton(_boardButton, $"Board colour: {_board.BoardThemeName}");
         DrawButton(_restartButton, "Restart this lesson");
         DrawButton(_nextButton, "Next lesson");
         DrawButton(_freePlayButton, "Free play");
@@ -590,7 +629,7 @@ public partial class Main : Node2D
     private void DrawButton(Rect2 rect, string label)
     {
         DrawRect(rect, new Color(0.3f, 0.6f, 0.9f));
-        DrawString(ThemeDB.FallbackFont, rect.Position + new Vector2(0f, rect.Size.Y * 0.65f), label,
-            HorizontalAlignment.Center, rect.Size.X, 24, Colors.White);
+        DrawString(ThemeDB.FallbackFont, rect.Position + new Vector2(0f, rect.Size.Y * 0.68f), label,
+            HorizontalAlignment.Center, rect.Size.X, 22, Colors.White);
     }
 }
