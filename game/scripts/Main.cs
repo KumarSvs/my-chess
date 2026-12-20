@@ -5,16 +5,14 @@ using ChessPosition = ChessKingdom.Core.Position;
 namespace ChessKingdom.Game;
 
 /// <summary>
-/// The whole first playable: a board that draws itself, tap or drag moves, a short Pawn Village
-/// lesson narrated by Hoot, then free play. Pieces are placeholder shapes until real art lands.
+/// Game flow and the on-screen panel: tap or drag moves on the 3D board (<see cref="Board3D"/>), a short
+/// Pawn Village lesson narrated by Hoot, sounds and voice, then free play. Lives under a CanvasLayer
+/// so the panel and labels draw on top of the 3D scene.
 /// </summary>
 public partial class Main : Node2D
 {
-    private const float MoveSeconds = 0.25f;
+    private const float PanelLeftFraction = 0.64f;
 
-    private static readonly Color Light = new(0.96f, 0.89f, 0.72f);
-    private static readonly Color Dark = new(0.55f, 0.38f, 0.25f);
-    private static readonly Color Backdrop = new(0.55f, 0.78f, 0.93f);
     private static readonly Color PanelColor = new(1f, 1f, 1f, 0.9f);
     private static readonly Color Ink = new(0.15f, 0.15f, 0.25f);
 
@@ -23,15 +21,9 @@ public partial class Main : Node2D
     private int _selected = -1;
     private List<Move> _targets = new();
     private bool _dragging;
-    private Vector2 _dragPos;
-    private float _wobble;
-
-    private int _animFrom = -1;
-    private int _animTo = -1;
-    private float _animT = 1f;
+    private Board3D _board = null!;
 
     private string _message = string.Empty;
-    private Rect2 _boardRect;
     private Rect2 _restartButton;
     private Rect2 _freePlayButton;
 
@@ -44,6 +36,9 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
+        // Main sits at Root/Hud/Main; Root is the 3D world.
+        _board = GetParent().GetParent<Board3D>();
+
         foreach (var name in new[] { "select", "move", "capture", "wrong", "success", "promote" })
         {
             var player = new AudioStreamPlayer { Stream = GD.Load<AudioStream>($"res://audio/{name}.wav") };
@@ -57,7 +52,8 @@ public partial class Main : Node2D
 
         LoadVoices();
 
-        StartLesson();
+        // The 3D board finishes building after its children are ready, so start the lesson a moment later.
+        Callable.From(StartLesson).CallDeferred();
     }
 
     private static readonly string[] FemaleVoiceHints =
@@ -178,14 +174,6 @@ public partial class Main : Node2D
 
     public override void _Process(double delta)
     {
-        if (_animT < 1f)
-        {
-            _animT = Mathf.Min(1f, _animT + (float)delta / MoveSeconds);
-        }
-        if (_wobble > 0f)
-        {
-            _wobble = Mathf.Max(0f, _wobble - (float)delta);
-        }
         QueueRedraw();
     }
 
@@ -197,7 +185,7 @@ public partial class Main : Node2D
                 if (button.Pressed) OnPress(button.Position); else OnRelease(button.Position);
                 break;
             case InputEventMouseMotion motion when _dragging:
-                _dragPos = motion.Position;
+                _board.DragTo(motion.Position);
                 break;
         }
     }
@@ -215,6 +203,7 @@ public partial class Main : Node2D
         _stepIndex = -1;
         _position = ChessPosition.Start();
         ClearSelection();
+        Refresh();
         SetMessage("Free play! Take turns moving. White goes first.", true, "free_play_start");
     }
 
@@ -223,7 +212,7 @@ public partial class Main : Node2D
         var step = PawnVillage.Steps[_stepIndex];
         _position = ChessPosition.FromFen(step.Fen);
         ClearSelection();
-        _animT = 1f;
+        Refresh();
         SetMessage(step.Text, true, $"step{_stepIndex + 1}");
     }
 
@@ -232,7 +221,20 @@ public partial class Main : Node2D
         _selected = -1;
         _targets = new List<Move>();
         _dragging = false;
+        _board?.SetSelection(-1, _targets);
     }
+
+    /// <summary>Pushes the current position and lesson hero to the 3D board.</summary>
+    private void Refresh(int animFrom = -1, int animTo = -1)
+    {
+        _board.ShowPosition(_position, animFrom, animTo);
+        _board.SetHeroes(HeroSquares());
+    }
+
+    private IEnumerable<int> HeroSquares() =>
+        _stepIndex >= 0
+            ? PawnVillage.Steps[_stepIndex].MovablePieces.Select(Square.Parse)
+            : Enumerable.Empty<int>();
 
     // ----- Input -----
 
@@ -249,7 +251,7 @@ public partial class Main : Node2D
             return;
         }
 
-        var square = SquareAt(pos);
+        var square = _board.SquareAt(pos);
         if (square < 0)
         {
             ClearSelection();
@@ -266,14 +268,14 @@ public partial class Main : Node2D
             _selected = square;
             _targets = MovesFrom(square);
             _dragging = true;
-            _dragPos = pos;
+            _board.SetSelection(_selected, _targets);
             PlaySound("select");
         }
         else
         {
             if (_selected >= 0)
             {
-                _wobble = 0.3f;
+                _board.Wobble(_selected);
                 PlaySound("wrong");
             }
             ClearSelection();
@@ -287,12 +289,13 @@ public partial class Main : Node2D
             return;
         }
         _dragging = false;
-        var square = SquareAt(pos);
+        _board.EndDrag();
+        var square = _board.SquareAt(pos);
         if (square >= 0 && square != _selected)
         {
             if (!TryPlay(square))
             {
-                _wobble = 0.3f;
+                _board.Wobble(_selected);
                 PlaySound("wrong");
             }
         }
@@ -339,10 +342,8 @@ public partial class Main : Node2D
         var piecesBefore = CountPieces();
         _position = _position.Play(move);
         PlaySound(move.Promotion is not null ? "promote" : CountPieces() < piecesBefore ? "capture" : "move");
-        _animFrom = move.From;
-        _animTo = move.To;
-        _animT = 0f;
         ClearSelection();
+        Refresh(move.From, move.To);
         AfterMove();
         return true;
     }
@@ -401,152 +402,57 @@ public partial class Main : Node2D
 
     public override void _Draw()
     {
-        var size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), Backdrop);
-
-        var boardSize = Mathf.Min(size.Y - 96f, size.X * 0.6f);
-        _boardRect = new Rect2(new Vector2(60f, (size.Y - boardSize) / 2f - 8f), new Vector2(boardSize, boardSize));
-        var cell = boardSize / 8f;
-
-        DrawRect(_boardRect.Grow(8f), new Color(0.35f, 0.22f, 0.13f));
-
-        for (var square = 0; square < 64; square++)
-        {
-            var rect = SquareRect(square, cell);
-            var isLight = (Square.File(square) + Square.Rank(square)) % 2 == 1;
-            DrawRect(rect, isLight ? Light : Dark);
-        }
-
-        DrawCoordinates(cell);
-
-        if (_selected >= 0)
-        {
-            DrawRect(SquareRect(_selected, cell), new Color(1f, 0.9f, 0.2f, 0.6f));
-            foreach (var move in _targets)
-            {
-                var center = SquareRect(move.To, cell).GetCenter();
-                var pulse = 1f + 0.12f * Mathf.Sin(Time.GetTicksMsec() / 180f);
-                DrawCircle(center, cell * 0.2f * pulse, new Color(0.2f, 0.8f, 0.4f, 0.85f));
-            }
-        }
-
-        for (var square = 0; square < 64; square++)
-        {
-            if (_position.PieceAt(square) is not { } piece)
-            {
-                continue;
-            }
-            var center = SquareRect(square, cell).GetCenter();
-
-            if (_animT < 1f && square == _animTo)
-            {
-                var t = 1f - Mathf.Pow(1f - _animT, 3f);
-                center = SquareRect(_animFrom, cell).GetCenter().Lerp(center, t);
-            }
-            else if (_dragging && square == _selected)
-            {
-                center = _dragPos;
-            }
-            else if (square == _selected)
-            {
-                center += new Vector2(0f, -cell * 0.06f);
-            }
-
-            if (_wobble > 0f && square == _selected)
-            {
-                center += new Vector2(Mathf.Sin(_wobble * 60f) * 6f, 0f);
-            }
-
-            var step = _stepIndex >= 0 ? PawnVillage.Steps[_stepIndex] : null;
-            var isHero = step is not null && step.MovablePieces.Contains(Square.Name(square));
-            var dimmed = step is not null && !isHero;
-
-            if (isHero)
-            {
-                DrawHeroRing(center, cell);
-            }
-            DrawPiece(piece, center, cell, dimmed ? new Color(1f, 1f, 1f, 0.55f) : Colors.White);
-            if (isHero)
-            {
-                DrawHeroTag(step!.HeroName, center, cell);
-            }
-        }
-
-        DrawPanel(size);
+        DrawCoordinates();
+        DrawHeroTags();
+        DrawPanel(GetViewportRect().Size);
     }
 
-    /// <summary>Letters a-h under the board and numbers 1-8 beside it, so squares like d5 can be found.</summary>
-    private void DrawCoordinates(float cell)
+    /// <summary>Letters a-h along the near edge and numbers 1-8 along the left edge, placed with the 3D camera.</summary>
+    private void DrawCoordinates()
     {
         var font = ThemeDB.FallbackFont;
-        const int fontSize = 26;
+        const int fontSize = 28;
         var ink = new Color(0.12f, 0.12f, 0.25f);
         for (var i = 0; i < 8; i++)
         {
             var letter = ((char)('a' + i)).ToString();
-            var x = _boardRect.Position.X + i * cell;
-            DrawString(font, new Vector2(x, _boardRect.End.Y + 8f + fontSize), letter,
-                HorizontalAlignment.Center, cell, fontSize, ink);
+            var at = _board.ToScreen(new Vector3(i - 3.5f, 0f, 4.55f));
+            DrawString(font, at + new Vector2(-20f, fontSize * 0.35f), letter, HorizontalAlignment.Center, 40f, fontSize, ink);
 
-            var number = (8 - i).ToString();
-            var y = _boardRect.Position.Y + i * cell + cell / 2f + fontSize * 0.35f;
-            DrawString(font, new Vector2(_boardRect.Position.X - 8f - 28f, y), number,
-                HorizontalAlignment.Center, 28f, fontSize, ink);
+            var number = (i + 1).ToString();
+            var left = _board.ToScreen(new Vector3(-4.6f, 0f, 3.5f - i));
+            DrawString(font, left + new Vector2(-20f, fontSize * 0.35f), number, HorizontalAlignment.Center, 40f, fontSize, ink);
         }
     }
 
-    private readonly Dictionary<Piece, Texture2D> _pieceTextures = new();
-
-    private Texture2D PieceTexture(Piece piece)
+    private void DrawHeroTags()
     {
-        if (!_pieceTextures.TryGetValue(piece, out var texture))
+        if (_stepIndex < 0)
         {
-            var color = piece.Color == PieceColor.White ? "w" : "b";
-            var kind = piece.Type switch
-            {
-                PieceType.Pawn => "p",
-                PieceType.Knight => "n",
-                PieceType.Bishop => "b",
-                PieceType.Rook => "r",
-                PieceType.Queen => "q",
-                _ => "k",
-            };
-            texture = GD.Load<Texture2D>($"res://art/pieces/{color}{kind}.svg");
-            _pieceTextures[piece] = texture;
+            return;
         }
-        return texture;
+        var step = PawnVillage.Steps[_stepIndex];
+        foreach (var square in HeroSquares())
+        {
+            var at = _board.ToScreen(_board.SquareCenter(square) + new Vector3(0f, 1.45f, 0f));
+            DrawHeroTag(step.HeroName, at);
+        }
     }
 
-    /// <summary>A pulsing golden ring so children can see which piece the story is about.</summary>
-    private void DrawHeroRing(Vector2 center, float cell)
-    {
-        var pulse = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 250f);
-        var radius = cell * (0.46f + 0.04f * pulse);
-        DrawCircle(center, radius, new Color(1f, 0.85f, 0.2f, 0.25f + 0.2f * pulse));
-        DrawArc(center, radius, 0f, Mathf.Tau, 48, new Color(1f, 0.75f, 0.1f), 5f);
-    }
-
-    private void DrawHeroTag(string name, Vector2 center, float cell)
+    private void DrawHeroTag(string name, Vector2 center)
     {
         var font = ThemeDB.FallbackFont;
-        const int fontSize = 22;
-        var width = cell * 0.95f;
-        var tag = new Rect2(center.X - width / 2f, center.Y - cell * 0.78f, width, fontSize + 10f);
+        const int fontSize = 24;
+        const float width = 84f;
+        var tag = new Rect2(center.X - width / 2f, center.Y - fontSize - 4f, width, fontSize + 12f);
         DrawRect(tag, new Color(1f, 0.75f, 0.1f));
         DrawString(font, new Vector2(tag.Position.X, tag.Position.Y + fontSize), name,
             HorizontalAlignment.Center, width, fontSize, Ink);
     }
 
-    private void DrawPiece(Piece piece, Vector2 center, float cell, Color tint)
-    {
-        DrawCircle(center + new Vector2(0f, cell * 0.3f), cell * 0.27f, new Color(0f, 0f, 0f, 0.18f));
-        var size = cell * 0.92f;
-        DrawTextureRect(PieceTexture(piece), new Rect2(center - new Vector2(size, size) / 2f, new Vector2(size, size)), false, tint);
-    }
-
     private void DrawPanel(Vector2 size)
     {
-        var left = _boardRect.End.X + 40f;
+        var left = size.X * PanelLeftFraction;
         var panel = new Rect2(left, 24f, size.X - left - 24f, size.Y - 48f);
         DrawRect(panel, PanelColor);
 
@@ -578,26 +484,5 @@ public partial class Main : Node2D
         DrawRect(rect, new Color(0.3f, 0.6f, 0.9f));
         DrawString(ThemeDB.FallbackFont, rect.Position + new Vector2(0f, rect.Size.Y * 0.65f), label,
             HorizontalAlignment.Center, rect.Size.X, 24, Colors.White);
-    }
-
-    // ----- Geometry -----
-
-    private Rect2 SquareRect(int square, float cell)
-    {
-        var x = _boardRect.Position.X + Square.File(square) * cell;
-        var y = _boardRect.Position.Y + (7 - Square.Rank(square)) * cell;
-        return new Rect2(x, y, cell, cell);
-    }
-
-    private int SquareAt(Vector2 pos)
-    {
-        if (!_boardRect.HasPoint(pos))
-        {
-            return -1;
-        }
-        var cell = _boardRect.Size.X / 8f;
-        var file = (int)((pos.X - _boardRect.Position.X) / cell);
-        var rank = 7 - (int)((pos.Y - _boardRect.Position.Y) / cell);
-        return Square.Of(Math.Clamp(file, 0, 7), Math.Clamp(rank, 0, 7));
     }
 }

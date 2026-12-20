@@ -1,0 +1,439 @@
+using ChessKingdom.Core;
+using Godot;
+using ChessPosition = ChessKingdom.Core.Position;
+
+namespace ChessKingdom.Game;
+
+/// <summary>
+/// The 3D world: meadow, board, lights, camera and the 3D chess pieces. It only shows what it is told
+/// to show (a position, a selection, the lesson hero); the rules and lesson logic live in <see cref="Main"/>.
+/// </summary>
+public partial class Board3D : Node3D
+{
+    // Camera tuning. Larger pitch looks more from above; larger distance shows more of the scene.
+    private const float CameraPitchDegrees = 55f;
+    private const float CameraDistance = 13.5f;
+    private const float CameraFov = 34f;
+    private const float BoardScreenCenterX = 0.31f; // where the board centre sits across the screen (0 = left, 1 = right)
+
+    private const float MoveSeconds = 0.3f;
+    private const float PickPlaneHeight = 0.3f;
+    private const float DragHeight = 0.7f;
+
+    private static readonly Color LightSquare = new(0.97f, 0.9f, 0.72f);
+    private static readonly Color DarkSquare = new(0.58f, 0.4f, 0.26f);
+
+    private Camera3D _camera = null!;
+    private Node3D _pieces = null!;
+    private readonly Dictionary<int, Node3D> _pieceNodes = new();
+
+    private MeshInstance3D _selectionMarker = null!;
+    private readonly List<MeshInstance3D> _targetMarkers = new();
+    private readonly List<MeshInstance3D> _heroRings = new();
+    private int _selected = -1;
+    private int[] _heroSquares = Array.Empty<int>();
+    private int _targetCount;
+    private int _heroCount;
+
+    private StandardMaterial3D _whiteMaterial = null!;
+    private StandardMaterial3D _blackMaterial = null!;
+    private StandardMaterial3D _whiteFaceMaterial = null!;
+    private StandardMaterial3D _blackFaceMaterial = null!;
+
+    public Camera3D Camera => _camera;
+
+    public override void _Ready()
+    {
+        _whiteMaterial = Lit(new Color(1f, 0.97f, 0.88f), 0.35f);
+        _blackMaterial = Lit(new Color(0.37f, 0.31f, 0.64f), 0.35f);
+        _whiteFaceMaterial = Lit(new Color(0.12f, 0.1f, 0.28f), 0.6f);
+        _blackFaceMaterial = Lit(new Color(1f, 1f, 1f), 0.6f);
+
+        BuildEnvironment();
+        BuildBoard();
+
+        _pieces = new Node3D { Name = "Pieces" };
+        AddChild(_pieces);
+
+        _selectionMarker = Marker(0.96f, 0.02f, new Color(1f, 0.9f, 0.2f, 0.55f), square: true);
+        _selectionMarker.Visible = false;
+        AddChild(_selectionMarker);
+
+        for (var i = 0; i < 40; i++)
+        {
+            var dot = Marker(0.2f, 0.03f, new Color(0.2f, 0.85f, 0.4f, 0.9f), square: false);
+            dot.Visible = false;
+            AddChild(dot);
+            _targetMarkers.Add(dot);
+        }
+        for (var i = 0; i < 4; i++)
+        {
+            var ring = Marker(0.5f, 0.02f, new Color(1f, 0.8f, 0.1f, 0.6f), square: false);
+            ring.Visible = false;
+            AddChild(ring);
+            _heroRings.Add(ring);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        UpdateCamera();
+
+        var pulse = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 250f);
+        for (var i = 0; i < _targetCount; i++)
+        {
+            var s = 1f + 0.15f * pulse;
+            _targetMarkers[i].Scale = new Vector3(s, 1f, s);
+        }
+        for (var i = 0; i < _heroCount; i++)
+        {
+            var s = 1f + 0.12f * pulse;
+            _heroRings[i].Scale = new Vector3(s, 1f, s);
+        }
+    }
+
+    // ----- Public API used by Main -----
+
+    public Vector3 SquareCenter(int square) => new(Square.File(square) - 3.5f, 0f, 3.5f - Square.Rank(square));
+
+    public Vector2 ToScreen(Vector3 world) => _camera.UnprojectPosition(world);
+
+    /// <summary>The board square under a screen point, or -1.</summary>
+    public int SquareAt(Vector2 screenPos)
+    {
+        if (!TryRay(screenPos, PickPlaneHeight, out var hit))
+        {
+            return -1;
+        }
+        var file = (int)Mathf.Floor(hit.X + 4f);
+        var rank = (int)Mathf.Floor(4f - hit.Z);
+        return file is < 0 or > 7 || rank is < 0 or > 7 ? -1 : Square.Of(file, rank);
+    }
+
+    /// <summary>Rebuilds the pieces for a position. A piece that just moved slides and hops to its square.</summary>
+    public void ShowPosition(ChessPosition position, int animFrom = -1, int animTo = -1)
+    {
+        foreach (var child in _pieces.GetChildren())
+        {
+            child.QueueFree();
+        }
+        _pieceNodes.Clear();
+
+        for (var square = 0; square < 64; square++)
+        {
+            if (position.PieceAt(square) is not { } piece)
+            {
+                continue;
+            }
+            var node = BuildPiece(piece);
+            node.Position = SquareCenter(square);
+            _pieces.AddChild(node);
+            _pieceNodes[square] = node;
+
+            if (square == animTo && animFrom >= 0)
+            {
+                Hop(node, SquareCenter(animFrom), SquareCenter(animTo));
+            }
+        }
+        SeatSelected();
+    }
+
+    public void SetSelection(int square, IReadOnlyList<Move> targets)
+    {
+        if (_selected >= 0 && _pieceNodes.TryGetValue(_selected, out var old))
+        {
+            old.Position = SquareCenter(_selected);
+        }
+        _selected = square;
+
+        _selectionMarker.Visible = square >= 0;
+        if (square >= 0)
+        {
+            _selectionMarker.Position = SquareCenter(square) + new Vector3(0f, 0.012f, 0f);
+        }
+
+        _targetCount = Math.Min(targets.Count, _targetMarkers.Count);
+        for (var i = 0; i < _targetMarkers.Count; i++)
+        {
+            var visible = i < _targetCount;
+            _targetMarkers[i].Visible = visible;
+            if (visible)
+            {
+                _targetMarkers[i].Position = SquareCenter(targets[i].To) + new Vector3(0f, 0.02f, 0f);
+            }
+        }
+        SeatSelected();
+    }
+
+    public void SetHeroes(IEnumerable<int> squares)
+    {
+        _heroSquares = squares.ToArray();
+        _heroCount = Math.Min(_heroSquares.Length, _heroRings.Count);
+        for (var i = 0; i < _heroRings.Count; i++)
+        {
+            var visible = i < _heroCount;
+            _heroRings[i].Visible = visible;
+            if (visible)
+            {
+                _heroRings[i].Position = SquareCenter(_heroSquares[i]) + new Vector3(0f, 0.015f, 0f);
+            }
+        }
+    }
+
+    /// <summary>Carries the selected piece along under the finger.</summary>
+    public void DragTo(Vector2 screenPos)
+    {
+        if (_selected >= 0 && _pieceNodes.TryGetValue(_selected, out var node) && TryRay(screenPos, DragHeight, out var hit))
+        {
+            node.Position = new Vector3(hit.X, DragHeight, hit.Z);
+        }
+    }
+
+    public void EndDrag() => SeatSelected();
+
+    public void Wobble(int square)
+    {
+        if (!_pieceNodes.TryGetValue(square, out var node))
+        {
+            return;
+        }
+        var tween = node.CreateTween();
+        tween.TweenProperty(node, "rotation:z", 0.25f, 0.05);
+        tween.TweenProperty(node, "rotation:z", -0.25f, 0.1);
+        tween.TweenProperty(node, "rotation:z", 0.15f, 0.08);
+        tween.TweenProperty(node, "rotation:z", 0f, 0.05);
+    }
+
+    // ----- Setup -----
+
+    private void BuildEnvironment()
+    {
+        var env = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = new Color(0.55f, 0.78f, 0.93f),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color(1f, 1f, 1f),
+            AmbientLightEnergy = 0.55f,
+        };
+        AddChild(new WorldEnvironment { Environment = env });
+
+        AddChild(new DirectionalLight3D
+        {
+            RotationDegrees = new Vector3(-55f, -30f, 0f),
+            LightEnergy = 1.1f,
+            ShadowEnabled = true,
+        });
+
+        _camera = new Camera3D { Fov = CameraFov, Current = true };
+        AddChild(_camera);
+        UpdateCamera();
+
+        var meadow = new MeshInstance3D
+        {
+            Mesh = new PlaneMesh { Size = new Vector2(80f, 80f) },
+            MaterialOverride = Lit(new Color(0.45f, 0.75f, 0.35f), 1f),
+            Position = new Vector3(0f, -0.35f, 0f),
+        };
+        AddChild(meadow);
+    }
+
+    private void UpdateCamera()
+    {
+        var size = GetViewport().GetVisibleRect().Size;
+        var aspect = size.Y > 0 ? size.X / size.Y : 16f / 9f;
+        var viewHeight = 2f * CameraDistance * Mathf.Tan(Mathf.DegToRad(CameraFov / 2f));
+        var shift = (0.5f - BoardScreenCenterX) * viewHeight * aspect;
+
+        var pitch = Mathf.DegToRad(CameraPitchDegrees);
+        _camera.Position = new Vector3(shift, CameraDistance * Mathf.Sin(pitch), CameraDistance * Mathf.Cos(pitch));
+        _camera.RotationDegrees = new Vector3(-CameraPitchDegrees, 0f, 0f);
+    }
+
+    private void BuildBoard()
+    {
+        var frame = new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new Vector3(8.7f, 0.3f, 8.7f) },
+            MaterialOverride = Lit(new Color(0.32f, 0.2f, 0.12f), 0.6f),
+            Position = new Vector3(0f, -0.17f, 0f),
+        };
+        AddChild(frame);
+
+        var lightMaterial = Lit(LightSquare, 0.7f);
+        var darkMaterial = Lit(DarkSquare, 0.7f);
+        for (var square = 0; square < 64; square++)
+        {
+            var isLight = (Square.File(square) + Square.Rank(square)) % 2 == 1;
+            var tile = new MeshInstance3D
+            {
+                Mesh = new BoxMesh { Size = new Vector3(1f, 0.2f, 1f) },
+                MaterialOverride = isLight ? lightMaterial : darkMaterial,
+                Position = SquareCenter(square) + new Vector3(0f, -0.1f, 0f),
+            };
+            AddChild(tile);
+        }
+    }
+
+    // ----- Pieces -----
+
+    private Node3D BuildPiece(Piece piece)
+    {
+        var root = new Node3D();
+        var white = piece.Color == PieceColor.White;
+        var body = white ? _whiteMaterial : _blackMaterial;
+        var face = white ? _whiteFaceMaterial : _blackFaceMaterial;
+
+        AddCylinder(root, 0.34f, 0.32f, 0.1f, 0f, body);
+        AddCylinder(root, 0.26f, 0.22f, 0.08f, 0.1f, body);
+
+        switch (piece.Type)
+        {
+            case PieceType.Pawn:
+                AddCylinder(root, 0.2f, 0.1f, 0.38f, 0.18f, body);
+                AddCylinder(root, 0.17f, 0.17f, 0.06f, 0.54f, body);
+                AddSphere(root, 0.17f, 0.72f, body);
+                AddFace(root, 0.74f, 0.15f, 0.065f, face);
+                break;
+
+            case PieceType.Rook:
+                AddCylinder(root, 0.24f, 0.2f, 0.5f, 0.18f, body);
+                AddCylinder(root, 0.27f, 0.27f, 0.12f, 0.68f, body);
+                foreach (var (x, z) in new[] { (-0.15f, -0.15f), (0.15f, -0.15f), (-0.15f, 0.15f), (0.15f, 0.15f) })
+                {
+                    AddBox(root, new Vector3(0.1f, 0.12f, 0.1f), new Vector3(x, 0.86f, z), body);
+                }
+                AddFace(root, 0.46f, 0.215f, 0.075f, face);
+                break;
+
+            case PieceType.Bishop:
+                AddCylinder(root, 0.2f, 0.1f, 0.4f, 0.18f, body);
+                AddCylinder(root, 0.16f, 0.16f, 0.05f, 0.58f, body);
+                AddSphere(root, 0.17f, 0.8f, body, new Vector3(1f, 1.35f, 1f));
+                AddSphere(root, 0.05f, 1.05f, body);
+                AddFace(root, 0.82f, 0.155f, 0.065f, face);
+                break;
+
+            case PieceType.Knight:
+                AddCylinder(root, 0.22f, 0.15f, 0.4f, 0.18f, body);
+                AddBox(root, new Vector3(0.2f, 0.5f, 0.2f), new Vector3(0f, 0.62f, -0.02f), body);
+                AddBox(root, new Vector3(0.22f, 0.22f, 0.4f), new Vector3(0f, 0.84f, 0.12f), body);
+                AddBox(root, new Vector3(0.17f, 0.14f, 0.2f), new Vector3(0f, 0.78f, 0.34f), body);
+                AddBox(root, new Vector3(0.06f, 0.4f, 0.14f), new Vector3(0f, 0.72f, -0.16f), body);
+                AddBox(root, new Vector3(0.05f, 0.12f, 0.05f), new Vector3(-0.06f, 1.02f, 0f), body);
+                AddBox(root, new Vector3(0.05f, 0.12f, 0.05f), new Vector3(0.06f, 1.02f, 0f), body);
+                AddFace(root, 0.9f, 0.325f, 0.065f, face, mouth: false);
+                break;
+
+            case PieceType.Queen:
+                AddCylinder(root, 0.24f, 0.12f, 0.6f, 0.18f, body);
+                AddCylinder(root, 0.18f, 0.26f, 0.14f, 0.78f, body);
+                for (var i = 0; i < 6; i++)
+                {
+                    var angle = i * Mathf.Tau / 6f;
+                    AddSphere(root, 0.05f, 0.96f, body, null, new Vector3(Mathf.Cos(angle) * 0.22f, 0f, Mathf.Sin(angle) * 0.22f));
+                }
+                AddSphere(root, 0.08f, 1.0f, body);
+                AddFace(root, 0.5f, 0.18f, 0.065f, face);
+                break;
+
+            default:
+                AddCylinder(root, 0.24f, 0.13f, 0.62f, 0.18f, body);
+                AddCylinder(root, 0.15f, 0.24f, 0.14f, 0.8f, body);
+                AddBox(root, new Vector3(0.08f, 0.32f, 0.08f), new Vector3(0f, 1.12f, 0f), body);
+                AddBox(root, new Vector3(0.24f, 0.08f, 0.08f), new Vector3(0f, 1.16f, 0f), body);
+                AddFace(root, 0.5f, 0.18f, 0.065f, face);
+                break;
+        }
+        return root;
+    }
+
+    private static void AddCylinder(Node3D parent, float bottom, float top, float height, float y, Material material)
+    {
+        parent.AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { BottomRadius = bottom, TopRadius = top, Height = height, RadialSegments = 24, Rings = 1 },
+            MaterialOverride = material,
+            Position = new Vector3(0f, y + height / 2f, 0f),
+        });
+    }
+
+    private static void AddSphere(Node3D parent, float radius, float y, Material material, Vector3? scale = null, Vector3? offset = null)
+    {
+        parent.AddChild(new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 24, Rings = 12 },
+            MaterialOverride = material,
+            Position = new Vector3(0f, y, 0f) + (offset ?? Vector3.Zero),
+            Scale = scale ?? Vector3.One,
+        });
+    }
+
+    private static void AddBox(Node3D parent, Vector3 size, Vector3 position, Material material)
+    {
+        parent.AddChild(new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = size },
+            MaterialOverride = material,
+            Position = position,
+        });
+    }
+
+    /// <summary>Two eyes and a small smile on the side that faces the camera.</summary>
+    private static void AddFace(Node3D parent, float y, float z, float spread, Material material, bool mouth = true)
+    {
+        AddSphere(parent, 0.03f, y, material, null, new Vector3(-spread, 0f, z));
+        AddSphere(parent, 0.03f, y, material, null, new Vector3(spread, 0f, z));
+        if (mouth)
+        {
+            AddBox(parent, new Vector3(0.09f, 0.014f, 0.012f), new Vector3(0f, y - 0.07f, z - 0.005f), material);
+        }
+    }
+
+    private static StandardMaterial3D Lit(Color color, float roughness) =>
+        new() { AlbedoColor = color, Roughness = roughness };
+
+    private MeshInstance3D Marker(float radius, float height, Color color, bool square)
+    {
+        var material = new StandardMaterial3D
+        {
+            AlbedoColor = color,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        };
+        Mesh mesh = square
+            ? new BoxMesh { Size = new Vector3(radius, height, radius) }
+            : new CylinderMesh { TopRadius = radius, BottomRadius = radius, Height = height, RadialSegments = 32, Rings = 1 };
+        return new MeshInstance3D { Mesh = mesh, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+    }
+
+    // ----- Helpers -----
+
+    private void SeatSelected()
+    {
+        if (_selected >= 0 && _pieceNodes.TryGetValue(_selected, out var node))
+        {
+            node.Position = SquareCenter(_selected) + new Vector3(0f, 0.14f, 0f);
+        }
+    }
+
+    private void Hop(Node3D node, Vector3 from, Vector3 to)
+    {
+        node.Position = from;
+        var tween = node.CreateTween();
+        tween.TweenMethod(Callable.From<float>(t =>
+        {
+            var eased = 1f - Mathf.Pow(1f - t, 3f);
+            node.Position = from.Lerp(to, eased) + new Vector3(0f, Mathf.Sin(t * Mathf.Pi) * 0.35f, 0f);
+        }), 0f, 1f, MoveSeconds);
+    }
+
+    private bool TryRay(Vector2 screenPos, float height, out Vector3 hit)
+    {
+        var origin = _camera.ProjectRayOrigin(screenPos);
+        var direction = _camera.ProjectRayNormal(screenPos);
+        var point = new Plane(Vector3.Up, height).IntersectsRay(origin, direction);
+        hit = point ?? Vector3.Zero;
+        return point is not null;
+    }
+}
