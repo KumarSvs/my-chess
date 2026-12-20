@@ -17,7 +17,11 @@ public partial class Main : Node2D
     private static readonly Color Ink = new(0.15f, 0.15f, 0.25f);
 
     private ChessPosition _position = ChessPosition.Start();
+    private int _chapterIndex;
     private int _stepIndex = -1; // -1 = free play
+
+    private Chapter CurrentChapter => Chapters.All[_chapterIndex];
+    private LessonStep CurrentStep => CurrentChapter.Steps[_stepIndex];
     private int _selected = -1;
     private List<Move> _targets = new();
     private bool _dragging;
@@ -33,6 +37,7 @@ public partial class Main : Node2D
     private Rect2 _repeatButton;
     private Rect2 _muteButton;
     private Rect2 _voiceButton;
+    private Rect2 _nextButton;
 
     public override void _Ready()
     {
@@ -194,6 +199,31 @@ public partial class Main : Node2D
 
     private void StartLesson()
     {
+        _chapterIndex = 0;
+        _stepIndex = 0;
+        LoadStep();
+    }
+
+    /// <summary>Restarts the current chapter, or the first one when playing freely.</summary>
+    private void RestartChapter()
+    {
+        if (_stepIndex < 0)
+        {
+            _chapterIndex = 0;
+        }
+        _stepIndex = 0;
+        LoadStep();
+    }
+
+    /// <summary>Jumps to the next chapter, or to free play after the last one.</summary>
+    private void NextChapter()
+    {
+        _chapterIndex = _stepIndex < 0 ? 0 : _chapterIndex + 1;
+        if (_chapterIndex >= Chapters.All.Count)
+        {
+            StartFreePlay();
+            return;
+        }
         _stepIndex = 0;
         LoadStep();
     }
@@ -209,11 +239,11 @@ public partial class Main : Node2D
 
     private void LoadStep()
     {
-        var step = PawnVillage.Steps[_stepIndex];
+        var step = CurrentStep;
         _position = ChessPosition.FromFen(step.Fen);
         ClearSelection();
         Refresh();
-        SetMessage(step.Text, true, $"step{_stepIndex + 1}");
+        SetMessage(step.Text, true, step.ClipId);
     }
 
     private void ClearSelection()
@@ -233,14 +263,15 @@ public partial class Main : Node2D
 
     private IEnumerable<int> HeroSquares() =>
         _stepIndex >= 0
-            ? PawnVillage.Steps[_stepIndex].MovablePieces.Select(Square.Parse)
+            ? CurrentStep.MovablePieces.Select(Square.Parse)
             : Enumerable.Empty<int>();
 
     // ----- Input -----
 
     private void OnPress(Vector2 pos)
     {
-        if (_restartButton.HasPoint(pos)) { StartLesson(); return; }
+        if (_restartButton.HasPoint(pos)) { RestartChapter(); return; }
+        if (_nextButton.HasPoint(pos)) { NextChapter(); return; }
         if (_freePlayButton.HasPoint(pos)) { StartFreePlay(); return; }
         if (_repeatButton.HasPoint(pos)) { Speak(_message, _clipIds); return; }
         if (_voiceButton.HasPoint(pos)) { NextVoice(); return; }
@@ -318,7 +349,7 @@ public partial class Main : Node2D
 
     private List<Move> MovesFrom(int square)
     {
-        if (_stepIndex >= 0 && !PawnVillage.Steps[_stepIndex].MovablePieces.Contains(Square.Name(square)))
+        if (_stepIndex >= 0 && !CurrentStep.MovablePieces.Contains(Square.Name(square)))
         {
             return new List<Move>();
         }
@@ -352,26 +383,37 @@ public partial class Main : Node2D
     {
         if (_stepIndex >= 0)
         {
-            if (PawnVillage.Steps[_stepIndex].IsComplete(_position))
+            if (CurrentStep.IsComplete(_position))
             {
                 PlaySound("success");
                 _stepIndex++;
-                if (_stepIndex >= PawnVillage.Steps.Count)
+                if (_stepIndex >= CurrentChapter.Steps.Count)
                 {
-                    StartFreePlay();
-                    SetMessage("Pawn Village saved! You taught Pip everything. Now play a real game: take turns moving.", true, "pawn_village_saved");
+                    var finished = CurrentChapter;
+                    _chapterIndex++;
+                    _stepIndex = 0;
+                    if (_chapterIndex >= Chapters.All.Count)
+                    {
+                        StartFreePlay();
+                        SetMessage(finished.DoneText, true, finished.DoneClipId);
+                    }
+                    else
+                    {
+                        LoadStep();
+                        SetMessage(finished.DoneText + " " + _message, true, finished.DoneClipId, CurrentStep.ClipId);
+                    }
                 }
                 else
                 {
                     LoadStep();
-                    SetMessage("Hooray! " + _message, true, "hooray", $"step{_stepIndex + 1}");
+                    SetMessage("Hooray! " + _message, true, "hooray", CurrentStep.ClipId);
                 }
             }
             else
             {
                 PlaySound("wrong");
                 LoadStep();
-                SetMessage("Nice move, but let's try the lesson again. " + _message, true, "retry", $"step{_stepIndex + 1}");
+                SetMessage("Nice move, but let's try the lesson again. " + _message, true, "retry", CurrentStep.ClipId);
             }
             return;
         }
@@ -431,11 +473,11 @@ public partial class Main : Node2D
         {
             return;
         }
-        var step = PawnVillage.Steps[_stepIndex];
+        var chapter = CurrentChapter;
         foreach (var square in HeroSquares())
         {
             var at = _board.ToScreen(_board.SquareCenter(square) + new Vector3(0f, 1.75f, 0f));
-            DrawHeroTag(step.HeroName, at);
+            DrawHeroTag(chapter.HeroName, at);
         }
     }
 
@@ -444,8 +486,8 @@ public partial class Main : Node2D
     {
         var font = ThemeDB.FallbackFont;
         const int fontSize = 26;
-        const float width = 110f;
         const float height = 44f;
+        var width = font.GetStringSize(name, HorizontalAlignment.Left, -1, fontSize).X + 40f;
 
         var bubble = new StyleBoxFlat { BgColor = new Color(1f, 1f, 1f, 0.45f), BorderColor = new Color(1f, 1f, 1f, 0.9f) };
         bubble.SetCornerRadiusAll(22);
@@ -467,25 +509,28 @@ public partial class Main : Node2D
         DrawRect(panel, PanelColor);
 
         var font = ThemeDB.FallbackFont;
-        DrawString(font, panel.Position + new Vector2(20f, 44f), _stepIndex >= 0 ? "Pawn Village" : "Free Play",
+        DrawString(font, panel.Position + new Vector2(20f, 44f), _stepIndex >= 0 ? CurrentChapter.Title : "Free Play",
             HorizontalAlignment.Left, panel.Size.X - 40f, 30, Ink);
         DrawMultilineString(font, panel.Position + new Vector2(20f, 92f), _message,
             HorizontalAlignment.Left, panel.Size.X - 40f, 24, -1, Ink);
 
-        const float buttonHeight = 44f;
-        const float gap = 10f;
+        const float buttonHeight = 40f;
+        const float gap = 8f;
         var x = panel.Position.X + 20f;
         var width = panel.Size.X - 40f;
-        var y = panel.End.Y - 20f - 5 * buttonHeight - 4 * gap;
-        _repeatButton = new Rect2(x, y, width, buttonHeight);
-        _voiceButton = new Rect2(x, y + (buttonHeight + gap), width, buttonHeight);
-        _muteButton = new Rect2(x, y + 2 * (buttonHeight + gap), width, buttonHeight);
-        _restartButton = new Rect2(x, y + 3 * (buttonHeight + gap), width, buttonHeight);
-        _freePlayButton = new Rect2(x, y + 4 * (buttonHeight + gap), width, buttonHeight);
+        var y = panel.End.Y - 20f - 6 * buttonHeight - 5 * gap;
+        Rect2 Slot(int i) => new(x, y + i * (buttonHeight + gap), width, buttonHeight);
+        _repeatButton = Slot(0);
+        _voiceButton = Slot(1);
+        _muteButton = Slot(2);
+        _restartButton = Slot(3);
+        _nextButton = Slot(4);
+        _freePlayButton = Slot(5);
         DrawButton(_repeatButton, "Hear Hoot again");
         DrawButton(_voiceButton, "Change Hoot's voice");
         DrawButton(_muteButton, _muted ? "Sound: off" : "Sound: on");
-        DrawButton(_restartButton, "Restart lesson");
+        DrawButton(_restartButton, "Restart this lesson");
+        DrawButton(_nextButton, "Next lesson");
         DrawButton(_freePlayButton, "Free play");
     }
 
