@@ -302,8 +302,8 @@ public partial class Main : Node2D
         var size = GetViewportRect().Size;
         DrawRect(new Rect2(Vector2.Zero, size), Backdrop);
 
-        var boardSize = Mathf.Min(size.Y - 48f, size.X * 0.62f);
-        _boardRect = new Rect2(new Vector2(24f, (size.Y - boardSize) / 2f), new Vector2(boardSize, boardSize));
+        var boardSize = Mathf.Min(size.Y - 96f, size.X * 0.6f);
+        _boardRect = new Rect2(new Vector2(60f, (size.Y - boardSize) / 2f - 8f), new Vector2(boardSize, boardSize));
         var cell = boardSize / 8f;
 
         DrawRect(_boardRect.Grow(8f), new Color(0.35f, 0.22f, 0.13f));
@@ -314,6 +314,8 @@ public partial class Main : Node2D
             var isLight = (Square.File(square) + Square.Rank(square)) % 2 == 1;
             DrawRect(rect, isLight ? Light : Dark);
         }
+
+        DrawCoordinates(cell);
 
         if (_selected >= 0)
         {
@@ -357,6 +359,26 @@ public partial class Main : Node2D
         }
 
         DrawPanel(size);
+    }
+
+    /// <summary>Letters a-h under the board and numbers 1-8 beside it, so squares like d5 can be found.</summary>
+    private void DrawCoordinates(float cell)
+    {
+        var font = ThemeDB.FallbackFont;
+        const int fontSize = 26;
+        var ink = new Color(0.12f, 0.12f, 0.25f);
+        for (var i = 0; i < 8; i++)
+        {
+            var letter = ((char)('a' + i)).ToString();
+            var x = _boardRect.Position.X + i * cell;
+            DrawString(font, new Vector2(x, _boardRect.End.Y + 8f + fontSize), letter,
+                HorizontalAlignment.Center, cell, fontSize, ink);
+
+            var number = (8 - i).ToString();
+            var y = _boardRect.Position.Y + i * cell + cell / 2f + fontSize * 0.35f;
+            DrawString(font, new Vector2(_boardRect.Position.X - 8f - 28f, y), number,
+                HorizontalAlignment.Center, 28f, fontSize, ink);
+        }
     }
 
     private readonly Dictionary<Piece, Texture2D> _pieceTextures = new();
