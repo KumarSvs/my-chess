@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+*.user
+.godot/
+.mono/
+*.apk
+*.aab
+export_presets.cfg

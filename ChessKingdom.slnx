@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Chess.Core/Chess.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Chess.Core.Tests/Chess.Core.Tests.csproj" />
+  </Folder>
+</Solution>
