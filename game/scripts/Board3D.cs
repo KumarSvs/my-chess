@@ -18,11 +18,11 @@ public partial class Board3D : Node3D
     private const float BoardScreenCenterX = 0.34f; // where the board centre sits across the screen (0 = left, 1 = right)
     private const float BoardWidthWithLabels = 9.8f; // world units across the near edge, including labels
     private const float BoardHeightWithPieces = 10.4f;
-    private const float PieceScale = 1.2f; // pieces are drawn a little larger than life so they read clearly // world units top to bottom on screen, including piece heights
+    private const float PieceScale = 0.85f; // pieces are a little smaller than their squares so each one reads clearly
 
     private const float MoveSeconds = 0.3f;
-    private const float PickPlaneHeight = 0.5f;
-    private const float DragHeight = 1.0f;
+    private const float PickPlaneHeight = 0.4f;
+    private const float DragHeight = 0.9f;
 
 
     private Camera3D _camera = null!;
@@ -64,7 +64,7 @@ public partial class Board3D : Node3D
 
     /// <summary>Where a name bubble should point for a piece: above it in 3D, just above its square in 2D.</summary>
     public Vector3 TagPoint(int square) =>
-        SquareCenter(square) + (_flat ? new Vector3(0f, 0.1f, -0.75f) : new Vector3(0f, 2.3f, 0f));
+        SquareCenter(square) + (_flat ? new Vector3(0f, 0.1f, -0.75f) : new Vector3(0f, 1.8f, 0f));
 
     public override void _Ready()
     {
@@ -388,7 +388,7 @@ public partial class Board3D : Node3D
         root.AddChild(new Sprite3D
         {
             Texture = texture,
-            PixelSize = 1.15f / texture.GetWidth(),
+            PixelSize = 0.9f / texture.GetWidth(),
             Shaded = false,
             RotationDegrees = new Vector3(-90f, 0f, 0f),
             Position = new Vector3(0f, 0.05f, 0f),
