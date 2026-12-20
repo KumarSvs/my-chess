@@ -13,19 +13,16 @@ public partial class Board3D : Node3D
     // Camera tuning. Larger pitch looks more from above; larger distance shows more of the scene.
     // The distance is worked out automatically so the whole board (with its letters and numbers) fits
     // in the left part of the screen; the pitch is the angle you look down at the board.
-    private const float CameraPitchDegrees = 58f;
+    private const float CameraPitchDegrees = 50f;
     private const float CameraFov = 34f;
     private const float BoardScreenCenterX = 0.31f; // where the board centre sits across the screen (0 = left, 1 = right)
-    private const float BoardWidthWithLabels = 10.6f; // world units across the near edge, including labels
-    private const float BoardHeightWithPieces = 11.5f; // world units top to bottom on screen, including piece heights
-    private const float PieceScale = 1.35f;
+    private const float BoardWidthWithLabels = 11.4f; // world units across the near edge, including labels
+    private const float BoardHeightWithPieces = 12.5f; // world units top to bottom on screen, including piece heights
 
     private const float MoveSeconds = 0.3f;
     private const float PickPlaneHeight = 0.4f;
     private const float DragHeight = 0.9f;
 
-    private static readonly Color LightSquare = new(0.8f, 0.7f, 0.5f);
-    private static readonly Color DarkSquare = new(0.5f, 0.31f, 0.18f);
 
     private Camera3D _camera = null!;
     private Node3D _pieces = null!;
@@ -39,8 +36,9 @@ public partial class Board3D : Node3D
     private int _targetCount;
     private int _heroCount;
 
-    private StandardMaterial3D _whiteMaterial = null!;
-    private StandardMaterial3D _blackMaterial = null!;
+    private StandardMaterial3D _lightWoodPiece = null!;
+    private StandardMaterial3D _darkWoodPiece = null!;
+    private StandardMaterial3D _accentMaterial = null!;
 
     private bool _flat;
     private ChessPosition? _lastPosition;
@@ -65,12 +63,14 @@ public partial class Board3D : Node3D
 
     /// <summary>Where a name bubble should point for a piece: above it in 3D, just above its square in 2D.</summary>
     public Vector3 TagPoint(int square) =>
-        SquareCenter(square) + (_flat ? new Vector3(0f, 0.1f, -0.75f) : new Vector3(0f, 1.75f, 0f));
+        SquareCenter(square) + (_flat ? new Vector3(0f, 0.1f, -0.75f) : new Vector3(0f, 1.95f, 0f));
 
     public override void _Ready()
     {
-        _whiteMaterial = Lit(new Color(0.74f, 0.74f, 0.8f), 0.6f);
-        _blackMaterial = Lit(new Color(0.3f, 0.25f, 0.55f), 0.6f);
+        // Boxwood-like and walnut-like wood for the two sides.
+        _lightWoodPiece = PieceMeshes.Wood(new Color(0.95f, 0.84f, 0.62f), new Color(0.78f, 0.62f, 0.4f), 0.45f, new Vector2(2f, 0.5f), 1);
+        _darkWoodPiece = PieceMeshes.Wood(new Color(0.44f, 0.27f, 0.17f), new Color(0.24f, 0.13f, 0.08f), 0.45f, new Vector2(2f, 0.5f), 2);
+        _accentMaterial = Lit(new Color(0.1f, 0.06f, 0.04f), 0.8f);
 
         BuildEnvironment();
         BuildBoard();
@@ -251,10 +251,10 @@ public partial class Board3D : Node3D
         var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color,
-            BackgroundColor = new Color(0.55f, 0.78f, 0.93f),
+            BackgroundColor = new Color(0.30f, 0.23f, 0.19f),
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color(1f, 1f, 1f),
-            AmbientLightEnergy = 0.3f,
+            AmbientLightColor = new Color(1f, 0.96f, 0.9f),
+            AmbientLightEnergy = 0.4f,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
         };
         AddChild(new WorldEnvironment { Environment = env });
@@ -264,7 +264,8 @@ public partial class Board3D : Node3D
         AddChild(new DirectionalLight3D
         {
             RotationDegrees = new Vector3(-48f, -28f, 0f),
-            LightEnergy = 0.7f,
+            LightColor = new Color(1f, 0.96f, 0.88f),
+            LightEnergy = 0.85f,
             ShadowEnabled = true,
             ShadowBlur = 1.5f,
             ShadowBias = 0.03f,
@@ -282,13 +283,13 @@ public partial class Board3D : Node3D
         AddChild(_camera);
         UpdateCamera();
 
-        var meadow = new MeshInstance3D
+        var table = new MeshInstance3D
         {
             Mesh = new PlaneMesh { Size = new Vector2(80f, 80f) },
-            MaterialOverride = Lit(new Color(0.3f, 0.5f, 0.26f), 1f),
+            MaterialOverride = PieceMeshes.Wood(new Color(0.55f, 0.37f, 0.24f), new Color(0.3f, 0.19f, 0.12f), 0.7f, new Vector2(10f, 2f), 6),
             Position = new Vector3(0f, -0.35f, 0f),
         };
-        AddChild(meadow);
+        AddChild(table);
     }
 
     private void UpdateCamera()
@@ -328,14 +329,14 @@ public partial class Board3D : Node3D
     {
         var frame = new MeshInstance3D
         {
-            Mesh = new BoxMesh { Size = new Vector3(8.7f, 0.3f, 8.7f) },
-            MaterialOverride = Lit(new Color(0.32f, 0.2f, 0.12f), 0.6f),
+            Mesh = new BoxMesh { Size = new Vector3(10.2f, 0.3f, 10.2f) },
+            MaterialOverride = PieceMeshes.Wood(new Color(0.62f, 0.42f, 0.26f), new Color(0.36f, 0.22f, 0.13f), 0.5f, new Vector2(3f, 1f), 5),
             Position = new Vector3(0f, -0.17f, 0f),
         };
         AddChild(frame);
 
-        var lightMaterial = Lit(LightSquare, 0.7f);
-        var darkMaterial = Lit(DarkSquare, 0.7f);
+        var lightMaterial = PieceMeshes.Wood(new Color(0.93f, 0.88f, 0.78f), new Color(0.82f, 0.75f, 0.64f), 0.55f, new Vector2(1f, 1f), 3);
+        var darkMaterial = PieceMeshes.Wood(new Color(0.3f, 0.22f, 0.18f), new Color(0.16f, 0.11f, 0.09f), 0.55f, new Vector2(1f, 1f), 4);
         for (var square = 0; square < 64; square++)
         {
             var isLight = (Square.File(square) + Square.Rank(square)) % 2 == 1;
@@ -358,66 +359,8 @@ public partial class Board3D : Node3D
             return BuildFlatPiece(piece);
         }
 
-        var root = new Node3D { Scale = new Vector3(PieceScale, PieceScale, PieceScale) };
-        var white = piece.Color == PieceColor.White;
-        var body = white ? _whiteMaterial : _blackMaterial;
-
-        AddCylinder(root, 0.34f, 0.32f, 0.1f, 0f, body);
-        AddCylinder(root, 0.26f, 0.22f, 0.08f, 0.1f, body);
-
-        switch (piece.Type)
-        {
-            case PieceType.Pawn:
-                AddCylinder(root, 0.2f, 0.1f, 0.38f, 0.18f, body);
-                AddCylinder(root, 0.17f, 0.17f, 0.06f, 0.54f, body);
-                AddSphere(root, 0.17f, 0.72f, body);
-                break;
-
-            case PieceType.Rook:
-                AddCylinder(root, 0.24f, 0.2f, 0.5f, 0.18f, body);
-                AddCylinder(root, 0.27f, 0.27f, 0.12f, 0.68f, body);
-                foreach (var (x, z) in new[] { (-0.15f, -0.15f), (0.15f, -0.15f), (-0.15f, 0.15f), (0.15f, 0.15f) })
-                {
-                    AddBox(root, new Vector3(0.1f, 0.12f, 0.1f), new Vector3(x, 0.86f, z), body);
-                }
-                break;
-
-            case PieceType.Bishop:
-                AddCylinder(root, 0.2f, 0.1f, 0.4f, 0.18f, body);
-                AddCylinder(root, 0.16f, 0.16f, 0.05f, 0.58f, body);
-                AddSphere(root, 0.17f, 0.8f, body, new Vector3(1f, 1.35f, 1f));
-                AddSphere(root, 0.05f, 1.05f, body);
-                break;
-
-            case PieceType.Knight:
-                AddCylinder(root, 0.22f, 0.15f, 0.4f, 0.18f, body);
-                AddBox(root, new Vector3(0.2f, 0.5f, 0.2f), new Vector3(0f, 0.62f, -0.02f), body);
-                AddBox(root, new Vector3(0.22f, 0.22f, 0.4f), new Vector3(0f, 0.84f, 0.12f), body);
-                AddBox(root, new Vector3(0.17f, 0.14f, 0.2f), new Vector3(0f, 0.78f, 0.34f), body);
-                AddBox(root, new Vector3(0.06f, 0.4f, 0.14f), new Vector3(0f, 0.72f, -0.16f), body);
-                AddBox(root, new Vector3(0.05f, 0.12f, 0.05f), new Vector3(-0.06f, 1.02f, 0f), body);
-                AddBox(root, new Vector3(0.05f, 0.12f, 0.05f), new Vector3(0.06f, 1.02f, 0f), body);
-                break;
-
-            case PieceType.Queen:
-                AddCylinder(root, 0.24f, 0.12f, 0.6f, 0.18f, body);
-                AddCylinder(root, 0.18f, 0.26f, 0.14f, 0.78f, body);
-                for (var i = 0; i < 6; i++)
-                {
-                    var angle = i * Mathf.Tau / 6f;
-                    AddSphere(root, 0.05f, 0.96f, body, null, new Vector3(Mathf.Cos(angle) * 0.22f, 0f, Mathf.Sin(angle) * 0.22f));
-                }
-                AddSphere(root, 0.08f, 1.0f, body);
-                break;
-
-            default:
-                AddCylinder(root, 0.24f, 0.13f, 0.62f, 0.18f, body);
-                AddCylinder(root, 0.15f, 0.24f, 0.14f, 0.8f, body);
-                AddBox(root, new Vector3(0.08f, 0.32f, 0.08f), new Vector3(0f, 1.12f, 0f), body);
-                AddBox(root, new Vector3(0.24f, 0.08f, 0.08f), new Vector3(0f, 1.16f, 0f), body);
-                break;
-        }
-        return root;
+        var material = piece.Color == PieceColor.White ? _lightWoodPiece : _darkWoodPiece;
+        return PieceMeshes.Build(piece, material, _accentMaterial);
     }
 
     /// <summary>The 2D view's piece: the flat illustration lying on the board, facing the top-down camera.</summary>
