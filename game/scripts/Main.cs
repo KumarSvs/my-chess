@@ -286,29 +286,33 @@ public partial class Main : Node2D
         DrawPanel(size);
     }
 
+    private readonly Dictionary<Piece, Texture2D> _pieceTextures = new();
+
+    private Texture2D PieceTexture(Piece piece)
+    {
+        if (!_pieceTextures.TryGetValue(piece, out var texture))
+        {
+            var color = piece.Color == PieceColor.White ? "w" : "b";
+            var kind = piece.Type switch
+            {
+                PieceType.Pawn => "p",
+                PieceType.Knight => "n",
+                PieceType.Bishop => "b",
+                PieceType.Rook => "r",
+                PieceType.Queen => "q",
+                _ => "k",
+            };
+            texture = GD.Load<Texture2D>($"res://art/pieces/{color}{kind}.svg");
+            _pieceTextures[piece] = texture;
+        }
+        return texture;
+    }
+
     private void DrawPiece(Piece piece, Vector2 center, float cell)
     {
-        var white = piece.Color == PieceColor.White;
-        var fill = white ? new Color(0.98f, 0.98f, 1f) : new Color(0.2f, 0.2f, 0.32f);
-        var edge = white ? new Color(0.25f, 0.25f, 0.4f) : new Color(0.9f, 0.9f, 1f);
-
-        DrawCircle(center + new Vector2(0f, cell * 0.04f), cell * 0.36f, new Color(0f, 0f, 0f, 0.2f));
-        DrawCircle(center, cell * 0.36f, edge);
-        DrawCircle(center, cell * 0.32f, fill);
-
-        var letter = piece.Type switch
-        {
-            PieceType.Pawn => "P",
-            PieceType.Knight => "N",
-            PieceType.Bishop => "B",
-            PieceType.Rook => "R",
-            PieceType.Queen => "Q",
-            _ => "K",
-        };
-        var font = ThemeDB.FallbackFont;
-        var fontSize = (int)(cell * 0.42f);
-        DrawString(font, center + new Vector2(-cell * 0.5f, fontSize * 0.35f), letter,
-            HorizontalAlignment.Center, cell, fontSize, white ? Ink : Colors.White);
+        DrawCircle(center + new Vector2(0f, cell * 0.3f), cell * 0.27f, new Color(0f, 0f, 0f, 0.18f));
+        var size = cell * 0.92f;
+        DrawTextureRect(PieceTexture(piece), new Rect2(center - new Vector2(size, size) / 2f, new Vector2(size, size)), false);
     }
 
     private void DrawPanel(Vector2 size)
