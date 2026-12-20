@@ -68,8 +68,8 @@ public partial class Board3D : Node3D
     public override void _Ready()
     {
         // Boxwood-like and walnut-like wood for the two sides.
-        _lightWoodPiece = PieceMeshes.Wood(new Color(0.95f, 0.84f, 0.62f), new Color(0.78f, 0.62f, 0.4f), 0.45f, new Vector2(2f, 0.5f), 1);
-        _darkWoodPiece = PieceMeshes.Wood(new Color(0.44f, 0.27f, 0.17f), new Color(0.24f, 0.13f, 0.08f), 0.45f, new Vector2(2f, 0.5f), 2);
+        _lightWoodPiece = PieceMeshes.Wood(new Color(0.9f, 0.8f, 0.62f), new Color(0.76f, 0.63f, 0.45f), 0.5f, new Vector2(2f, 0.5f), 1);
+        _darkWoodPiece = PieceMeshes.Wood(new Color(0.34f, 0.2f, 0.12f), new Color(0.2f, 0.11f, 0.07f), 0.5f, new Vector2(2f, 0.5f), 2);
         _accentMaterial = Lit(new Color(0.1f, 0.06f, 0.04f), 0.8f);
 
         BuildEnvironment();
@@ -251,11 +251,10 @@ public partial class Board3D : Node3D
         var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color,
-            BackgroundColor = new Color(0.30f, 0.23f, 0.19f),
+            BackgroundColor = new Color(0.12f, 0.12f, 0.14f),
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = new Color(1f, 0.96f, 0.9f),
-            AmbientLightEnergy = 0.4f,
-            TonemapMode = Godot.Environment.ToneMapper.Filmic,
+            AmbientLightEnergy = 0.22f,
         };
         AddChild(new WorldEnvironment { Environment = env });
 
@@ -265,7 +264,7 @@ public partial class Board3D : Node3D
         {
             RotationDegrees = new Vector3(-48f, -28f, 0f),
             LightColor = new Color(1f, 0.96f, 0.88f),
-            LightEnergy = 0.85f,
+            LightEnergy = 0.55f,
             ShadowEnabled = true,
             ShadowBlur = 1.5f,
             ShadowBias = 0.03f,
@@ -275,7 +274,7 @@ public partial class Board3D : Node3D
         AddChild(new DirectionalLight3D
         {
             RotationDegrees = new Vector3(-30f, 150f, 0f),
-            LightEnergy = 0.25f,
+            LightEnergy = 0.12f,
             ShadowEnabled = false,
         });
 
@@ -286,7 +285,7 @@ public partial class Board3D : Node3D
         var table = new MeshInstance3D
         {
             Mesh = new PlaneMesh { Size = new Vector2(80f, 80f) },
-            MaterialOverride = PieceMeshes.Wood(new Color(0.55f, 0.37f, 0.24f), new Color(0.3f, 0.19f, 0.12f), 0.7f, new Vector2(10f, 2f), 6),
+            MaterialOverride = Lit(new Color(0.16f, 0.16f, 0.18f), 0.9f),
             Position = new Vector3(0f, -0.35f, 0f),
         };
         AddChild(table);
@@ -330,13 +329,13 @@ public partial class Board3D : Node3D
         var frame = new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = new Vector3(10.2f, 0.3f, 10.2f) },
-            MaterialOverride = PieceMeshes.Wood(new Color(0.62f, 0.42f, 0.26f), new Color(0.36f, 0.22f, 0.13f), 0.5f, new Vector2(3f, 1f), 5),
+            MaterialOverride = PieceMeshes.Wood(new Color(0.5f, 0.34f, 0.22f), new Color(0.36f, 0.24f, 0.15f), 0.5f, new Vector2(3f, 1f), 5),
             Position = new Vector3(0f, -0.17f, 0f),
         };
         AddChild(frame);
 
-        var lightMaterial = PieceMeshes.Wood(new Color(0.93f, 0.88f, 0.78f), new Color(0.82f, 0.75f, 0.64f), 0.55f, new Vector2(1f, 1f), 3);
-        var darkMaterial = PieceMeshes.Wood(new Color(0.3f, 0.22f, 0.18f), new Color(0.16f, 0.11f, 0.09f), 0.55f, new Vector2(1f, 1f), 4);
+        var lightMaterial = PieceMeshes.Wood(new Color(0.84f, 0.8f, 0.72f), new Color(0.78f, 0.74f, 0.66f), 0.6f, new Vector2(1f, 1f), 3);
+        var darkMaterial = PieceMeshes.Wood(new Color(0.3f, 0.22f, 0.18f), new Color(0.22f, 0.16f, 0.13f), 0.6f, new Vector2(1f, 1f), 4);
         for (var square = 0; square < 64; square++)
         {
             var isLight = (Square.File(square) + Square.Rank(square)) % 2 == 1;
