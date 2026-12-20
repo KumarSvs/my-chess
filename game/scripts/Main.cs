@@ -35,9 +35,53 @@ public partial class Main : Node2D
     private Rect2 _restartButton;
     private Rect2 _freePlayButton;
 
+    private readonly Dictionary<string, AudioStreamPlayer> _sfx = new();
+    private bool _muted;
+    private string _voice = string.Empty;
+    private Rect2 _repeatButton;
+    private Rect2 _muteButton;
+
     public override void _Ready()
     {
+        foreach (var name in new[] { "select", "move", "capture", "wrong", "success", "promote" })
+        {
+            var player = new AudioStreamPlayer { Stream = GD.Load<AudioStream>($"res://audio/{name}.wav") };
+            AddChild(player);
+            _sfx[name] = player;
+        }
+
+        var voices = DisplayServer.TtsGetVoicesForLanguage("en");
+        _voice = voices.Length > 0 ? voices[0] : string.Empty;
+
         StartLesson();
+    }
+
+    private void PlaySound(string name)
+    {
+        if (!_muted && _sfx.TryGetValue(name, out var player))
+        {
+            player.Play();
+        }
+    }
+
+    /// <summary>Hoot talks: shows the words and reads them aloud with the device's text-to-speech.</summary>
+    private void SetMessage(string text, bool speak = true)
+    {
+        _message = text;
+        if (speak)
+        {
+            Speak(text);
+        }
+    }
+
+    private void Speak(string text)
+    {
+        if (_muted)
+        {
+            return;
+        }
+        DisplayServer.TtsStop();
+        DisplayServer.TtsSpeak(text, _voice, 90, 1.35f, 0.9f, 0, true);
     }
 
     public override void _Process(double delta)
@@ -79,7 +123,7 @@ public partial class Main : Node2D
         _stepIndex = -1;
         _position = ChessPosition.Start();
         ClearSelection();
-        _message = "Free play! Take turns moving. White goes first.";
+        SetMessage("Free play! Take turns moving. White goes first.");
     }
 
     private void LoadStep()
@@ -88,7 +132,7 @@ public partial class Main : Node2D
         _position = ChessPosition.FromFen(step.Fen);
         ClearSelection();
         _animT = 1f;
-        _message = step.Text;
+        SetMessage(step.Text);
     }
 
     private void ClearSelection()
@@ -104,6 +148,13 @@ public partial class Main : Node2D
     {
         if (_restartButton.HasPoint(pos)) { StartLesson(); return; }
         if (_freePlayButton.HasPoint(pos)) { StartFreePlay(); return; }
+        if (_repeatButton.HasPoint(pos)) { Speak(_message); return; }
+        if (_muteButton.HasPoint(pos))
+        {
+            _muted = !_muted;
+            if (_muted) DisplayServer.TtsStop();
+            return;
+        }
 
         var square = SquareAt(pos);
         if (square < 0)
@@ -123,10 +174,15 @@ public partial class Main : Node2D
             _targets = MovesFrom(square);
             _dragging = true;
             _dragPos = pos;
+            PlaySound("select");
         }
         else
         {
-            if (_selected >= 0) _wobble = 0.3f;
+            if (_selected >= 0)
+            {
+                _wobble = 0.3f;
+                PlaySound("wrong");
+            }
             ClearSelection();
         }
     }
@@ -144,8 +200,19 @@ public partial class Main : Node2D
             if (!TryPlay(square))
             {
                 _wobble = 0.3f;
+                PlaySound("wrong");
             }
         }
+    }
+
+    private int CountPieces()
+    {
+        var count = 0;
+        for (var square = 0; square < 64; square++)
+        {
+            if (_position.PieceAt(square) is not null) count++;
+        }
+        return count;
     }
 
     private bool CanPick(int square) =>
@@ -176,7 +243,9 @@ public partial class Main : Node2D
             move = candidates[0];
         }
 
+        var piecesBefore = CountPieces();
         _position = _position.Play(move);
+        PlaySound(move.Promotion is not null ? "promote" : CountPieces() < piecesBefore ? "capture" : "move");
         _animFrom = move.From;
         _animTo = move.To;
         _animT = 0f;
@@ -191,28 +260,31 @@ public partial class Main : Node2D
         {
             if (PawnVillage.Steps[_stepIndex].IsComplete(_position))
             {
+                PlaySound("success");
                 _stepIndex++;
                 if (_stepIndex >= PawnVillage.Steps.Count)
                 {
                     StartFreePlay();
-                    _message = "Pawn Village saved! You taught Pip everything. Now play a real game: take turns moving.";
+                    SetMessage("Pawn Village saved! You taught Pip everything. Now play a real game: take turns moving.");
                 }
                 else
                 {
                     LoadStep();
-                    _message = "Hooray! " + _message;
+                    SetMessage("Hooray! " + _message);
                 }
             }
             else
             {
+                PlaySound("wrong");
                 LoadStep();
-                _message = "Nice move, but let's try the lesson again. " + _message;
+                SetMessage("Nice move, but let's try the lesson again. " + _message);
             }
             return;
         }
 
         var side = _position.SideToMove == PieceColor.White ? "White" : "Black";
-        _message = _position.Status() switch
+        var status = _position.Status();
+        var text = status switch
         {
             GameStatus.Check => $"Check! {side} must protect the king.",
             GameStatus.Checkmate => $"Checkmate! {side}'s king is trapped. Great game!",
@@ -220,6 +292,7 @@ public partial class Main : Node2D
             GameStatus.DrawFiftyMoves or GameStatus.DrawInsufficientMaterial => "It's a draw. Well played!",
             _ => $"{side}'s turn.",
         };
+        SetMessage(text, speak: status != GameStatus.InProgress);
     }
 
     // ----- Drawing -----
@@ -327,9 +400,17 @@ public partial class Main : Node2D
         DrawMultilineString(font, panel.Position + new Vector2(20f, 92f), _message,
             HorizontalAlignment.Left, panel.Size.X - 40f, 24, -1, Ink);
 
-        var buttonHeight = 56f;
-        _restartButton = new Rect2(panel.Position.X + 20f, panel.End.Y - 2 * buttonHeight - 36f, panel.Size.X - 40f, buttonHeight);
-        _freePlayButton = new Rect2(panel.Position.X + 20f, panel.End.Y - buttonHeight - 20f, panel.Size.X - 40f, buttonHeight);
+        const float buttonHeight = 48f;
+        const float gap = 12f;
+        var x = panel.Position.X + 20f;
+        var width = panel.Size.X - 40f;
+        var y = panel.End.Y - 20f - 4 * buttonHeight - 3 * gap;
+        _repeatButton = new Rect2(x, y, width, buttonHeight);
+        _muteButton = new Rect2(x, y + buttonHeight + gap, width, buttonHeight);
+        _restartButton = new Rect2(x, y + 2 * (buttonHeight + gap), width, buttonHeight);
+        _freePlayButton = new Rect2(x, y + 3 * (buttonHeight + gap), width, buttonHeight);
+        DrawButton(_repeatButton, "Hear Hoot again");
+        DrawButton(_muteButton, _muted ? "Sound: off" : "Sound: on");
         DrawButton(_restartButton, "Restart lesson");
         DrawButton(_freePlayButton, "Free play");
     }
