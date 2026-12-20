@@ -41,17 +41,36 @@ public partial class Board3D : Node3D
 
     private StandardMaterial3D _whiteMaterial = null!;
     private StandardMaterial3D _blackMaterial = null!;
-    private StandardMaterial3D _whiteFaceMaterial = null!;
-    private StandardMaterial3D _blackFaceMaterial = null!;
+
+    private bool _flat;
+    private ChessPosition? _lastPosition;
+    private readonly Dictionary<Piece, Texture2D> _flatTextures = new();
 
     public Camera3D Camera => _camera;
+
+    /// <summary>True when showing the flat top-down "2D" view.</summary>
+    public bool Flat => _flat;
+
+    /// <summary>Switches between the angled 3D view and the flat top-down 2D view.</summary>
+    public void SetFlat(bool flat)
+    {
+        _flat = flat;
+        _camera.Projection = flat ? Camera3D.ProjectionType.Orthogonal : Camera3D.ProjectionType.Perspective;
+        UpdateCamera();
+        if (_lastPosition is not null)
+        {
+            ShowPosition(_lastPosition);
+        }
+    }
+
+    /// <summary>Where a name bubble should point for a piece: above it in 3D, just above its square in 2D.</summary>
+    public Vector3 TagPoint(int square) =>
+        SquareCenter(square) + (_flat ? new Vector3(0f, 0.1f, -0.75f) : new Vector3(0f, 1.75f, 0f));
 
     public override void _Ready()
     {
         _whiteMaterial = Lit(new Color(0.74f, 0.74f, 0.8f), 0.6f);
         _blackMaterial = Lit(new Color(0.3f, 0.25f, 0.55f), 0.6f);
-        _whiteFaceMaterial = Lit(new Color(0.12f, 0.1f, 0.28f), 0.6f);
-        _blackFaceMaterial = Lit(new Color(1f, 1f, 1f), 0.6f);
 
         BuildEnvironment();
         BuildBoard();
@@ -117,6 +136,7 @@ public partial class Board3D : Node3D
     /// <summary>Rebuilds the pieces for a position. A piece that just moved slides and hops to its square.</summary>
     public void ShowPosition(ChessPosition position, int animFrom = -1, int animTo = -1)
     {
+        _lastPosition = position;
         foreach (var child in _pieces.GetChildren())
         {
             child.QueueFree();
@@ -218,18 +238,28 @@ public partial class Board3D : Node3D
             BackgroundColor = new Color(0.55f, 0.78f, 0.93f),
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = new Color(1f, 1f, 1f),
-            AmbientLightEnergy = 0.35f,
+            AmbientLightEnergy = 0.3f,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
         };
         AddChild(new WorldEnvironment { Environment = env });
 
+        // Key light from the front-left with soft shadows, plus a weak fill from the other side
+        // so shaded sides of pieces keep their form instead of going flat.
         AddChild(new DirectionalLight3D
         {
-            RotationDegrees = new Vector3(-50f, -25f, 0f),
-            LightEnergy = 0.55f,
+            RotationDegrees = new Vector3(-48f, -28f, 0f),
+            LightEnergy = 0.7f,
             ShadowEnabled = true,
-            ShadowBlur = 2f,
-            DirectionalShadowMaxDistance = 30f,
+            ShadowBlur = 1.5f,
+            ShadowBias = 0.03f,
+            ShadowNormalBias = 1.5f,
+            DirectionalShadowMaxDistance = 28f,
+        });
+        AddChild(new DirectionalLight3D
+        {
+            RotationDegrees = new Vector3(-30f, 150f, 0f),
+            LightEnergy = 0.25f,
+            ShadowEnabled = false,
         });
 
         _camera = new Camera3D { Fov = CameraFov, Current = true };
@@ -249,6 +279,17 @@ public partial class Board3D : Node3D
     {
         var size = GetViewport().GetVisibleRect().Size;
         var aspect = size.Y > 0 ? size.X / size.Y : 16f / 9f;
+
+        if (_flat)
+        {
+            var boardFraction = 2f * BoardScreenCenterX * 0.96f;
+            var viewHeight = Mathf.Max(BoardWidthWithLabels / boardFraction / aspect, 9.8f);
+            _camera.Size = viewHeight;
+            _camera.Position = new Vector3((0.5f - BoardScreenCenterX) * viewHeight * aspect, 20f, 0f);
+            _camera.RotationDegrees = new Vector3(-90f, 0f, 0f);
+            return;
+        }
+
         var tanHalf = Mathf.Tan(Mathf.DegToRad(CameraFov / 2f));
         var pitch = Mathf.DegToRad(CameraPitchDegrees);
 
@@ -296,10 +337,14 @@ public partial class Board3D : Node3D
 
     private Node3D BuildPiece(Piece piece)
     {
+        if (_flat)
+        {
+            return BuildFlatPiece(piece);
+        }
+
         var root = new Node3D { Scale = new Vector3(PieceScale, PieceScale, PieceScale) };
         var white = piece.Color == PieceColor.White;
         var body = white ? _whiteMaterial : _blackMaterial;
-        var face = white ? _whiteFaceMaterial : _blackFaceMaterial;
 
         AddCylinder(root, 0.34f, 0.32f, 0.1f, 0f, body);
         AddCylinder(root, 0.26f, 0.22f, 0.08f, 0.1f, body);
@@ -310,7 +355,6 @@ public partial class Board3D : Node3D
                 AddCylinder(root, 0.2f, 0.1f, 0.38f, 0.18f, body);
                 AddCylinder(root, 0.17f, 0.17f, 0.06f, 0.54f, body);
                 AddSphere(root, 0.17f, 0.72f, body);
-                AddFace(root, 0.74f, 0.15f, 0.065f, face);
                 break;
 
             case PieceType.Rook:
@@ -320,7 +364,6 @@ public partial class Board3D : Node3D
                 {
                     AddBox(root, new Vector3(0.1f, 0.12f, 0.1f), new Vector3(x, 0.86f, z), body);
                 }
-                AddFace(root, 0.46f, 0.215f, 0.075f, face);
                 break;
 
             case PieceType.Bishop:
@@ -328,7 +371,6 @@ public partial class Board3D : Node3D
                 AddCylinder(root, 0.16f, 0.16f, 0.05f, 0.58f, body);
                 AddSphere(root, 0.17f, 0.8f, body, new Vector3(1f, 1.35f, 1f));
                 AddSphere(root, 0.05f, 1.05f, body);
-                AddFace(root, 0.82f, 0.155f, 0.065f, face);
                 break;
 
             case PieceType.Knight:
@@ -339,7 +381,6 @@ public partial class Board3D : Node3D
                 AddBox(root, new Vector3(0.06f, 0.4f, 0.14f), new Vector3(0f, 0.72f, -0.16f), body);
                 AddBox(root, new Vector3(0.05f, 0.12f, 0.05f), new Vector3(-0.06f, 1.02f, 0f), body);
                 AddBox(root, new Vector3(0.05f, 0.12f, 0.05f), new Vector3(0.06f, 1.02f, 0f), body);
-                AddFace(root, 0.9f, 0.325f, 0.065f, face, mouth: false);
                 break;
 
             case PieceType.Queen:
@@ -351,7 +392,6 @@ public partial class Board3D : Node3D
                     AddSphere(root, 0.05f, 0.96f, body, null, new Vector3(Mathf.Cos(angle) * 0.22f, 0f, Mathf.Sin(angle) * 0.22f));
                 }
                 AddSphere(root, 0.08f, 1.0f, body);
-                AddFace(root, 0.5f, 0.18f, 0.065f, face);
                 break;
 
             default:
@@ -359,9 +399,39 @@ public partial class Board3D : Node3D
                 AddCylinder(root, 0.15f, 0.24f, 0.14f, 0.8f, body);
                 AddBox(root, new Vector3(0.08f, 0.32f, 0.08f), new Vector3(0f, 1.12f, 0f), body);
                 AddBox(root, new Vector3(0.24f, 0.08f, 0.08f), new Vector3(0f, 1.16f, 0f), body);
-                AddFace(root, 0.5f, 0.18f, 0.065f, face);
                 break;
         }
+        return root;
+    }
+
+    /// <summary>The 2D view's piece: the flat illustration lying on the board, facing the top-down camera.</summary>
+    private Node3D BuildFlatPiece(Piece piece)
+    {
+        if (!_flatTextures.TryGetValue(piece, out var texture))
+        {
+            var color = piece.Color == PieceColor.White ? "w" : "b";
+            var kind = piece.Type switch
+            {
+                PieceType.Pawn => "p",
+                PieceType.Knight => "n",
+                PieceType.Bishop => "b",
+                PieceType.Rook => "r",
+                PieceType.Queen => "q",
+                _ => "k",
+            };
+            texture = GD.Load<Texture2D>($"res://art/pieces/{color}{kind}.svg");
+            _flatTextures[piece] = texture;
+        }
+
+        var root = new Node3D();
+        root.AddChild(new Sprite3D
+        {
+            Texture = texture,
+            PixelSize = 1.0f / texture.GetWidth(),
+            Shaded = false,
+            RotationDegrees = new Vector3(-90f, 0f, 0f),
+            Position = new Vector3(0f, 0.05f, 0f),
+        });
         return root;
     }
 
@@ -396,19 +466,8 @@ public partial class Board3D : Node3D
         });
     }
 
-    /// <summary>Two eyes and a small smile on the side that faces the camera.</summary>
-    private static void AddFace(Node3D parent, float y, float z, float spread, Material material, bool mouth = true)
-    {
-        AddSphere(parent, 0.04f, y, material, null, new Vector3(-spread, 0f, z));
-        AddSphere(parent, 0.04f, y, material, null, new Vector3(spread, 0f, z));
-        if (mouth)
-        {
-            AddBox(parent, new Vector3(0.09f, 0.014f, 0.012f), new Vector3(0f, y - 0.07f, z - 0.005f), material);
-        }
-    }
-
     private static StandardMaterial3D Lit(Color color, float roughness) =>
-        new() { AlbedoColor = color, Roughness = roughness };
+        new() { AlbedoColor = color, Roughness = roughness, MetallicSpecular = 0.3f };
 
     private MeshInstance3D Marker(float radius, float height, Color color, bool square)
     {

@@ -38,6 +38,7 @@ public partial class Main : Node2D
     private Rect2 _muteButton;
     private Rect2 _voiceButton;
     private Rect2 _nextButton;
+    private Rect2 _viewButton;
 
     public override void _Ready()
     {
@@ -272,6 +273,13 @@ public partial class Main : Node2D
     {
         if (_restartButton.HasPoint(pos)) { RestartChapter(); return; }
         if (_nextButton.HasPoint(pos)) { NextChapter(); return; }
+        if (_viewButton.HasPoint(pos))
+        {
+            _board.SetFlat(!_board.Flat);
+            ClearSelection();
+            Refresh();
+            return;
+        }
         if (_freePlayButton.HasPoint(pos)) { StartFreePlay(); return; }
         if (_repeatButton.HasPoint(pos)) { Speak(_message, _clipIds); return; }
         if (_voiceButton.HasPoint(pos)) { NextVoice(); return; }
@@ -476,7 +484,7 @@ public partial class Main : Node2D
         var chapter = CurrentChapter;
         foreach (var square in HeroSquares())
         {
-            var at = _board.ToScreen(_board.SquareCenter(square) + new Vector3(0f, 1.75f, 0f));
+            var at = _board.ToScreen(_board.TagPoint(square));
             DrawHeroTag(chapter.HeroName, at);
         }
     }
@@ -514,21 +522,23 @@ public partial class Main : Node2D
         DrawMultilineString(font, panel.Position + new Vector2(20f, 92f), _message,
             HorizontalAlignment.Left, panel.Size.X - 40f, 24, -1, Ink);
 
-        const float buttonHeight = 40f;
-        const float gap = 8f;
+        const float buttonHeight = 38f;
+        const float gap = 6f;
         var x = panel.Position.X + 20f;
         var width = panel.Size.X - 40f;
-        var y = panel.End.Y - 20f - 6 * buttonHeight - 5 * gap;
+        var y = panel.End.Y - 16f - 7 * buttonHeight - 6 * gap;
         Rect2 Slot(int i) => new(x, y + i * (buttonHeight + gap), width, buttonHeight);
         _repeatButton = Slot(0);
         _voiceButton = Slot(1);
         _muteButton = Slot(2);
-        _restartButton = Slot(3);
-        _nextButton = Slot(4);
-        _freePlayButton = Slot(5);
+        _viewButton = Slot(3);
+        _restartButton = Slot(4);
+        _nextButton = Slot(5);
+        _freePlayButton = Slot(6);
         DrawButton(_repeatButton, "Hear Hoot again");
         DrawButton(_voiceButton, "Change Hoot's voice");
         DrawButton(_muteButton, _muted ? "Sound: off" : "Sound: on");
+        DrawButton(_viewButton, _board.Flat ? "View: 2D (tap for 3D)" : "View: 3D (tap for 2D)");
         DrawButton(_restartButton, "Restart this lesson");
         DrawButton(_nextButton, "Next lesson");
         DrawButton(_freePlayButton, "Free play");

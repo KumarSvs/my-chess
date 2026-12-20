@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the placeholder piece illustrations (game/art/pieces/*.svg).
+"""Generates the flat (2D view) piece illustrations (game/art/pieces/*.svg).
 
 Run from the repository root: python3 tools/generate_pieces.py
 """
@@ -55,21 +55,6 @@ COLORS = {
 }
 
 
-def face(kind: str, y: int, c: dict) -> str:
-    if kind == "n":
-        return (
-            f'<circle cx="55" cy="40" r="3" fill="{c["eye"]}" stroke="none"/>'
-            f'<path d="M54 46 Q59 50 64 45" fill="none" stroke="{c["eye"]}" '
-            'stroke-width="2.4" stroke-linecap="round"/>'
-        )
-    return (
-        f'<circle cx="43.5" cy="{y}" r="3" fill="{c["eye"]}" stroke="none"/>'
-        f'<circle cx="56.5" cy="{y}" r="3" fill="{c["eye"]}" stroke="none"/>'
-        f'<path d="M43 {y + 8} Q50 {y + 14} 57 {y + 8}" fill="none" stroke="{c["eye"]}" '
-        'stroke-width="2.4" stroke-linecap="round"/>'
-    )
-
-
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for color, c in COLORS.items():
@@ -78,7 +63,6 @@ def main() -> None:
                 '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 100 100">'
                 f'<g fill="{c["fill"]}" stroke="{c["stroke"]}" stroke-width="3" stroke-linejoin="round">'
                 f"{shapes}{BASE}</g>"
-                f"{face(kind, face_y, c)}"
                 "</svg>\n"
             )
             (OUT / f"{color}{kind}.svg").write_text(svg, encoding="utf-8")
