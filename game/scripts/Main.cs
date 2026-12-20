@@ -11,7 +11,7 @@ namespace ChessKingdom.Game;
 /// </summary>
 public partial class Main : Node2D
 {
-    private const float PanelLeftFraction = 0.64f;
+    private const float PanelLeftFraction = 0.68f;
 
     private static readonly Color PanelColor = new(1f, 1f, 1f, 0.9f);
     private static readonly Color Ink = new(0.15f, 0.15f, 0.25f);
@@ -509,11 +509,11 @@ public partial class Main : Node2D
         for (var i = 0; i < 8; i++)
         {
             var letter = ((char)('a' + i)).ToString();
-            var at = _board.ToScreen(new Vector3(i - 3.5f, 0f, 4.55f));
+            var at = _board.ToScreen(new Vector3(i - 3.5f, 0f, 4.27f));
             DrawString(font, at + new Vector2(-20f, fontSize * 0.35f), letter, HorizontalAlignment.Center, 40f, fontSize, ink);
 
             var number = (i + 1).ToString();
-            var left = _board.ToScreen(new Vector3(-4.6f, 0f, 3.5f - i));
+            var left = _board.ToScreen(new Vector3(-4.3f, 0f, 3.5f - i));
             DrawString(font, left + new Vector2(-20f, fontSize * 0.35f), number, HorizontalAlignment.Center, 40f, fontSize, ink);
         }
     }

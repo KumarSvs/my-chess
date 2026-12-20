@@ -15,13 +15,14 @@ public partial class Board3D : Node3D
     // in the left part of the screen; the pitch is the angle you look down at the board.
     private const float CameraPitchDegrees = 50f;
     private const float CameraFov = 34f;
-    private const float BoardScreenCenterX = 0.31f; // where the board centre sits across the screen (0 = left, 1 = right)
-    private const float BoardWidthWithLabels = 11.4f; // world units across the near edge, including labels
-    private const float BoardHeightWithPieces = 12.5f; // world units top to bottom on screen, including piece heights
+    private const float BoardScreenCenterX = 0.34f; // where the board centre sits across the screen (0 = left, 1 = right)
+    private const float BoardWidthWithLabels = 9.8f; // world units across the near edge, including labels
+    private const float BoardHeightWithPieces = 10.4f;
+    private const float PieceScale = 1.2f; // pieces are drawn a little larger than life so they read clearly // world units top to bottom on screen, including piece heights
 
     private const float MoveSeconds = 0.3f;
-    private const float PickPlaneHeight = 0.4f;
-    private const float DragHeight = 0.9f;
+    private const float PickPlaneHeight = 0.5f;
+    private const float DragHeight = 1.0f;
 
 
     private Camera3D _camera = null!;
@@ -63,7 +64,7 @@ public partial class Board3D : Node3D
 
     /// <summary>Where a name bubble should point for a piece: above it in 3D, just above its square in 2D.</summary>
     public Vector3 TagPoint(int square) =>
-        SquareCenter(square) + (_flat ? new Vector3(0f, 0.1f, -0.75f) : new Vector3(0f, 1.95f, 0f));
+        SquareCenter(square) + (_flat ? new Vector3(0f, 0.1f, -0.75f) : new Vector3(0f, 2.3f, 0f));
 
     public override void _Ready()
     {
@@ -328,7 +329,7 @@ public partial class Board3D : Node3D
     {
         var frame = new MeshInstance3D
         {
-            Mesh = new BoxMesh { Size = new Vector3(10.2f, 0.3f, 10.2f) },
+            Mesh = new BoxMesh { Size = new Vector3(9.0f, 0.3f, 9.0f) },
             MaterialOverride = PieceMeshes.Wood(new Color(0.5f, 0.34f, 0.22f), new Color(0.36f, 0.24f, 0.15f), 0.5f, new Vector2(3f, 1f), 5),
             Position = new Vector3(0f, -0.17f, 0f),
         };
@@ -359,7 +360,9 @@ public partial class Board3D : Node3D
         }
 
         var material = piece.Color == PieceColor.White ? _lightWoodPiece : _darkWoodPiece;
-        return PieceMeshes.Build(piece, material, _accentMaterial);
+        var node = PieceMeshes.Build(piece, material, _accentMaterial);
+        node.Scale = new Vector3(PieceScale, PieceScale, PieceScale);
+        return node;
     }
 
     /// <summary>The 2D view's piece: the flat illustration lying on the board, facing the top-down camera.</summary>
@@ -385,7 +388,7 @@ public partial class Board3D : Node3D
         root.AddChild(new Sprite3D
         {
             Texture = texture,
-            PixelSize = 1.0f / texture.GetWidth(),
+            PixelSize = 1.15f / texture.GetWidth(),
             Shaded = false,
             RotationDegrees = new Vector3(-90f, 0f, 0f),
             Position = new Vector3(0f, 0.05f, 0f),
