@@ -542,7 +542,7 @@ public partial class Main : Node2D
     {
         var font = ThemeDB.FallbackFont;
         const int fontSize = 28;
-        var ink = new Color(0.12f, 0.12f, 0.25f);
+        var ink = _board.LabelColor;
         for (var i = 0; i < 8; i++)
         {
             var letter = ((char)('a' + i)).ToString();

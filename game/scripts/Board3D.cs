@@ -325,7 +325,7 @@ public partial class Board3D : Node3D
         _camera.RotationDegrees = new Vector3(-CameraPitchDegrees, 0f, 0f);
     }
 
-    private sealed record BoardTheme(string Name, Material Light, Material Dark, Material Frame);
+    private sealed record BoardTheme(string Name, Material Light, Material Dark, Material Frame, Color Labels);
 
     private readonly List<BoardTheme> _boardThemes = new();
     private readonly List<(MeshInstance3D Tile, bool IsLight)> _tiles = new();
@@ -335,6 +335,9 @@ public partial class Board3D : Node3D
     public int BoardThemeCount => _boardThemes.Count;
     public int BoardThemeIndex => _boardThemeIndex;
     public string BoardThemeName => _boardThemes[_boardThemeIndex].Name;
+
+    /// <summary>Colour for the letters and numbers on the frame, chosen to stand out against it.</summary>
+    public Color LabelColor => _boardThemes[_boardThemeIndex].Labels;
 
     /// <summary>Changes the board colours: 0 wood, 1 green and off-white, 2 white and dark grey.</summary>
     public void SetBoardTheme(int index)
@@ -354,17 +357,20 @@ public partial class Board3D : Node3D
             "Wood",
             PieceMeshes.Wood(new Color(0.84f, 0.8f, 0.72f), new Color(0.78f, 0.74f, 0.66f), 0.6f, new Vector2(1f, 1f), 3),
             PieceMeshes.Wood(new Color(0.3f, 0.22f, 0.18f), new Color(0.22f, 0.16f, 0.13f), 0.6f, new Vector2(1f, 1f), 4),
-            PieceMeshes.Wood(new Color(0.5f, 0.34f, 0.22f), new Color(0.36f, 0.24f, 0.15f), 0.5f, new Vector2(3f, 1f), 5)));
+            PieceMeshes.Wood(new Color(0.5f, 0.34f, 0.22f), new Color(0.36f, 0.24f, 0.15f), 0.5f, new Vector2(3f, 1f), 5),
+            new Color(1f, 0.95f, 0.8f)));
         _boardThemes.Add(new BoardTheme(
             "Green",
             Lit(new Color(0.88f, 0.88f, 0.78f), 0.7f),
             Lit(new Color(0.4f, 0.55f, 0.32f), 0.7f),
-            Lit(new Color(0.2f, 0.26f, 0.18f), 0.6f)));
+            Lit(new Color(0.2f, 0.26f, 0.18f), 0.6f),
+            new Color(0.92f, 0.97f, 0.86f)));
         _boardThemes.Add(new BoardTheme(
             "Grey",
             Lit(new Color(0.86f, 0.86f, 0.88f), 0.7f),
             Lit(new Color(0.27f, 0.28f, 0.32f), 0.7f),
-            Lit(new Color(0.12f, 0.12f, 0.14f), 0.6f)));
+            Lit(new Color(0.12f, 0.12f, 0.14f), 0.6f),
+            new Color(0.95f, 0.95f, 0.98f)));
 
         _frame = new MeshInstance3D
         {
