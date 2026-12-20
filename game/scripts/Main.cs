@@ -457,7 +457,19 @@ public partial class Main : Node2D
                 center += new Vector2(Mathf.Sin(_wobble * 60f) * 6f, 0f);
             }
 
-            DrawPiece(piece, center, cell);
+            var step = _stepIndex >= 0 ? PawnVillage.Steps[_stepIndex] : null;
+            var isHero = step is not null && step.MovablePieces.Contains(Square.Name(square));
+            var dimmed = step is not null && !isHero;
+
+            if (isHero)
+            {
+                DrawHeroRing(center, cell);
+            }
+            DrawPiece(piece, center, cell, dimmed ? new Color(1f, 1f, 1f, 0.55f) : Colors.White);
+            if (isHero)
+            {
+                DrawHeroTag(step!.HeroName, center, cell);
+            }
         }
 
         DrawPanel(size);
@@ -505,11 +517,31 @@ public partial class Main : Node2D
         return texture;
     }
 
-    private void DrawPiece(Piece piece, Vector2 center, float cell)
+    /// <summary>A pulsing golden ring so children can see which piece the story is about.</summary>
+    private void DrawHeroRing(Vector2 center, float cell)
+    {
+        var pulse = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 250f);
+        var radius = cell * (0.46f + 0.04f * pulse);
+        DrawCircle(center, radius, new Color(1f, 0.85f, 0.2f, 0.25f + 0.2f * pulse));
+        DrawArc(center, radius, 0f, Mathf.Tau, 48, new Color(1f, 0.75f, 0.1f), 5f);
+    }
+
+    private void DrawHeroTag(string name, Vector2 center, float cell)
+    {
+        var font = ThemeDB.FallbackFont;
+        const int fontSize = 22;
+        var width = cell * 0.95f;
+        var tag = new Rect2(center.X - width / 2f, center.Y - cell * 0.78f, width, fontSize + 10f);
+        DrawRect(tag, new Color(1f, 0.75f, 0.1f));
+        DrawString(font, new Vector2(tag.Position.X, tag.Position.Y + fontSize), name,
+            HorizontalAlignment.Center, width, fontSize, Ink);
+    }
+
+    private void DrawPiece(Piece piece, Vector2 center, float cell, Color tint)
     {
         DrawCircle(center + new Vector2(0f, cell * 0.3f), cell * 0.27f, new Color(0f, 0f, 0f, 0.18f));
         var size = cell * 0.92f;
-        DrawTextureRect(PieceTexture(piece), new Rect2(center - new Vector2(size, size) / 2f, new Vector2(size, size)), false);
+        DrawTextureRect(PieceTexture(piece), new Rect2(center - new Vector2(size, size) / 2f, new Vector2(size, size)), false, tint);
     }
 
     private void DrawPanel(Vector2 size)
