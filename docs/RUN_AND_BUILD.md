@@ -20,7 +20,7 @@ If the build fails, copy the red error text from Godot's **Output** or **.NET bu
 
 From the repository root: `dotnet test`
 
-## 4. Build the Android APK
+## 4. Build the Android APK (full steps in docs/ANDROID_BUILD.md)
 
 Godot's official guide covers each step and the exact tool versions it needs: <https://docs.godotengine.org/en/4.5/tutorials/export/exporting_for_android.html>. In short:
 
